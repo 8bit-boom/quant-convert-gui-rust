@@ -1,5 +1,7 @@
+pub mod backends;
 pub mod checkpoint_file;
 pub mod checkpoints;
+pub mod convrot;
 pub mod format_quality;
 pub mod gguf;
 pub mod model_card;
@@ -8,5 +10,6 @@ pub mod presets;
 pub mod run_control;
 pub mod run_history;
 pub mod sharded;
+pub mod size_estimate;
 pub mod ui_settings;
 pub mod util;
