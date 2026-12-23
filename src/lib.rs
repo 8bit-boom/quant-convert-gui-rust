@@ -16,3 +16,5 @@ pub mod sharded;
 pub mod size_estimate;
 pub mod ui_settings;
 pub mod util;
+pub mod llamacpp;
+pub mod mixed_quant;

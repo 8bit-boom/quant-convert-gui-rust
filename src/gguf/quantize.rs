@@ -19,7 +19,7 @@ fn f16_bytes(v: f32) -> [u8; 2] {
 fn via_f16(v: f32) -> f32 {
     f16::from_f32(v).to_f32()
 }
-fn read_f16(b: &[u8]) -> f32 {
+pub(super) fn read_f16(b: &[u8]) -> f32 {
     f16::from_le_bytes([b[0], b[1]]).to_f32()
 }
 /// Nearest integer, half to even, clamped.
@@ -676,6 +676,11 @@ pub fn dequantize(data: &[u8], t: GgmlType) -> anyhow::Result<Vec<f32>> {
                     dequantize_block(t, xb, ob);
                 }
             });
+            out
+        }
+        t if super::iq::is_iq(t) => {
+            let mut out = vec![0f32; data.len() / bytes * block];
+            out.par_chunks_mut(block).zip(data.par_chunks(bytes)).for_each(|(o, x)| super::iq::dequantize_block(t, x, o));
             out
         }
         _ => anyhow::bail!("dequantizing {} is not supported", t.name()),

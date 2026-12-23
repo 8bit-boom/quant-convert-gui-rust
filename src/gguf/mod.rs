@@ -2,6 +2,7 @@
 
 pub mod edit;
 pub mod inspect;
+pub mod iq;
 pub mod quantize;
 pub mod types;
 
