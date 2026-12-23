@@ -1,0 +1,6 @@
+/target
+/models/
+/checkpoints/
+/llama.cpp/
+ui_settings.json
+run_history.json
