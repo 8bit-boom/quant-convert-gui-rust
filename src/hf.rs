@@ -85,9 +85,15 @@ pub fn parse_url(url: &str) -> anyhow::Result<Target> {
         .and_then(|rest| {
             let rest = rest.split(['?', '#']).next()?;
             let mut parts = rest.splitn(5, '/');
-            let (owner, repo, kind, revision, filename) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-            let ok = matches!(kind, "blob" | "resolve") && [owner, repo, revision, filename].iter().all(|p| !p.is_empty());
-            ok.then(|| Target { repo_id: format!("{owner}/{repo}"), revision: revision.into(), filename: percent_decode(filename) })
+            let (owner, repo, kind, revision, filename) =
+                (parts.next()?, parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+            let ok =
+                matches!(kind, "blob" | "resolve") && [owner, repo, revision, filename].iter().all(|p| !p.is_empty());
+            ok.then(|| Target {
+                repo_id: format!("{owner}/{repo}"),
+                revision: revision.into(),
+                filename: percent_decode(filename),
+            })
         });
     parsed.ok_or_else(|| {
         anyhow::anyhow!("That doesn't look like a Hugging Face file URL. Expected something like https://huggingface.co/<owner>/<repo>/blob/main/<file>.safetensors")
@@ -118,20 +124,32 @@ fn percent_decode(s: &str) -> String {
 pub type Progress<'a> = &'a mut dyn FnMut(&str, u64, u64);
 
 /// Stream `url` into `dest` through a `.part` file.
-pub fn download_to(url: &str, dest: &Path, token: Option<&str>, progress: Progress, stopped: &dyn Fn() -> bool) -> anyhow::Result<()> {
+pub fn download_to(
+    url: &str,
+    dest: &Path,
+    token: Option<&str>,
+    progress: Progress,
+    stopped: &dyn Fn() -> bool,
+) -> anyhow::Result<()> {
     let name = crate::util::file_name(dest);
     if let Some(dir) = dest.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let response = get(url, token).map_err(|e| match *e {
-        ureq::Error::Status(401 | 403, _) => anyhow::anyhow!("The Hub refused {name}: the repo may be private or need you to accept its terms - set a token."),
+        ureq::Error::Status(401 | 403, _) => anyhow::anyhow!(
+            "The Hub refused {name}: the repo may be private or need you to accept its terms - set a token."
+        ),
         ureq::Error::Status(code, _) => anyhow::anyhow!("The Hub answered HTTP {code} for {name}."),
         other => anyhow::anyhow!("Could not download {name}: {other}"),
     })?;
     let total: u64 = response.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
     if let (Some(dir), true) = (dest.parent(), total > 0) {
         if crate::util::free_space(dir).is_some_and(|free| free < total) {
-            anyhow::bail!("Not enough free disk space in {} for {name} ({})", dir.display(), crate::util::human_size(total));
+            anyhow::bail!(
+                "Not enough free disk space in {} for {name} ({})",
+                dir.display(),
+                crate::util::human_size(total)
+            );
         }
     }
     let part = dest.with_file_name(format!("{name}.part"));
@@ -168,7 +186,13 @@ fn safe_join(dir: &Path, name: &str) -> anyhow::Result<PathBuf> {
     Ok(dir.join(p))
 }
 
-fn fetch(t: &Target, dir: &Path, token: Option<&str>, progress: Progress, stopped: &dyn Fn() -> bool) -> anyhow::Result<PathBuf> {
+fn fetch(
+    t: &Target,
+    dir: &Path,
+    token: Option<&str>,
+    progress: Progress,
+    stopped: &dyn Fn() -> bool,
+) -> anyhow::Result<PathBuf> {
     let base = t.filename.rsplit('/').next().unwrap_or(&t.filename);
     let dest = safe_join(dir, base)?;
     download_to(&t.resolve_url(), &dest, token, progress, stopped)?;
@@ -177,7 +201,13 @@ fn fetch(t: &Target, dir: &Path, token: Option<&str>, progress: Progress, stoppe
 
 /// Download a file URL into `dir`. A link to one shard or to a shard index
 /// downloads the whole set and returns the index (or the first shard).
-pub fn download(url: &str, dir: &Path, token: Option<&str>, progress: Progress, stopped: &dyn Fn() -> bool) -> anyhow::Result<PathBuf> {
+pub fn download(
+    url: &str,
+    dir: &Path,
+    token: Option<&str>,
+    progress: Progress,
+    stopped: &dyn Fn() -> bool,
+) -> anyhow::Result<PathBuf> {
     let target = parse_url(url)?;
     let base = target.filename.rsplit('/').next().unwrap_or(&target.filename).to_string();
     let shard = parse_shard_name(&base);
@@ -187,8 +217,10 @@ pub fn download(url: &str, dir: &Path, token: Option<&str>, progress: Progress, 
     let (names, mut index) = if base.ends_with(INDEX_SUFFIX) {
         let index = fetch(&target, dir, token, progress, stopped)?;
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(&index)?)?;
-        let map = doc["weight_map"].as_object().ok_or_else(|| anyhow::anyhow!("the shard index {base} has no weight_map"))?;
-        let names: std::collections::BTreeSet<String> = map.values().filter_map(|v| v.as_str().map(String::from)).collect();
+        let map =
+            doc["weight_map"].as_object().ok_or_else(|| anyhow::anyhow!("the shard index {base} has no weight_map"))?;
+        let names: std::collections::BTreeSet<String> =
+            map.values().filter_map(|v| v.as_str().map(String::from)).collect();
         (names.into_iter().collect::<Vec<_>>(), Some(index))
     } else {
         let name = shard.expect("checked above");
@@ -210,11 +242,16 @@ pub fn download(url: &str, dir: &Path, token: Option<&str>, progress: Progress, 
 
 fn api_json(url: &str, token: Option<&str>) -> Result<Value, Box<ureq::Error>> {
     let response = get(url, token)?;
-    serde_json::from_reader(response.into_reader().take(1 << 26)).map_err(|e| Box::new(ureq::Error::from(std::io::Error::from(e))))
+    serde_json::from_reader(response.into_reader().take(1 << 26))
+        .map_err(|e| Box::new(ureq::Error::from(std::io::Error::from(e))))
 }
 
 fn siblings(info: &Value) -> impl Iterator<Item = (&str, Option<u64>)> {
-    info["siblings"].as_array().into_iter().flatten().filter_map(|s| Some((s["rfilename"].as_str()?, s["size"].as_u64())))
+    info["siblings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| Some((s["rfilename"].as_str()?, s["size"].as_u64())))
 }
 
 /// Download a whole model repo (config, tokenizer, safetensors), as LLM → GGUF
@@ -230,7 +267,8 @@ pub fn download_repo(
     let url = format!("{}/api/models/{}/revision/{}?blobs=true", endpoint(), quote(repo_id), quote(revision));
     let info = api_json(&url, token).map_err(|e| anyhow::anyhow!("Couldn't list {repo_id}: {e}"))?;
     std::fs::create_dir_all(dir)?;
-    let wanted = siblings(&info).filter(|(n, _)| !n.starts_with("original/") && !SKIP_SUFFIXES.iter().any(|s| n.ends_with(s)));
+    let wanted =
+        siblings(&info).filter(|(n, _)| !n.starts_with("original/") && !SKIP_SUFFIXES.iter().any(|s| n.ends_with(s)));
     for (name, size) in wanted {
         let dest = safe_join(dir, name)?;
         if size.is_some() && std::fs::metadata(&dest).ok().map(|m| m.len()) == size {
@@ -282,7 +320,10 @@ pub fn lookup_matrix(base: &str, cache: &Path) -> anyhow::Result<PublishedMatrix
     })?;
     let found = MATRIX_NAMES.iter().find_map(|n| siblings(&info).find(|(f, _)| f == n));
     let (file, size) = found.ok_or_else(|| {
-        anyhow::anyhow!("{repo} exists but holds none of {}: Unsloth publishes no matrix for {base}.", MATRIX_NAMES.join(", "))
+        anyhow::anyhow!(
+            "{repo} exists but holds none of {}: Unsloth publishes no matrix for {base}.",
+            MATRIX_NAMES.join(", ")
+        )
     })?;
     let local = file.strip_suffix(".gguf_file").map_or_else(|| file.to_string(), |s| format!("{s}.gguf"));
     let cache_file = safe_join(&cache.join(repo.replace('/', "--")), &local)?;
@@ -301,7 +342,10 @@ pub fn lookup_matrix(base: &str, cache: &Path) -> anyhow::Result<PublishedMatrix
 pub fn download_matrix(m: &PublishedMatrix, progress: Progress, stopped: &dyn Fn() -> bool) -> anyhow::Result<PathBuf> {
     if !m.cached {
         if let Some(size) = m.size.filter(|s| *s > MAX_PUBLISHED_MATRIX) {
-            anyhow::bail!("The published matrix is {:.1} GB, far more than a matrix should be; not downloaded.", size as f64 / 1e9);
+            anyhow::bail!(
+                "The published matrix is {:.1} GB, far more than a matrix should be; not downloaded.",
+                size as f64 / 1e9
+            );
         }
         download_to(&m.url, &m.cache_file, None, progress, stopped)?;
     }
@@ -319,7 +363,10 @@ mod tests {
         assert_eq!(t.sibling("x.json").filename, "sub/x.json");
         assert!(t.resolve_url().ends_with("/o/r/resolve/main/sub/my%20file.safetensors"));
         assert!(parse_url("https://example.com/o/r/blob/main/f").is_err());
-        assert_eq!(published_matrix_repo("google/gemma-3-4b-it-bnb-4bit").as_deref(), Some("unsloth/gemma-3-4b-it-GGUF"));
+        assert_eq!(
+            published_matrix_repo("google/gemma-3-4b-it-bnb-4bit").as_deref(),
+            Some("unsloth/gemma-3-4b-it-GGUF")
+        );
         assert_eq!(published_matrix_repo("a/b-GGUF").as_deref(), Some("a/b-GGUF"));
         assert!(safe_join(Path::new("/tmp/x"), "../y").is_err() && safe_join(Path::new("/tmp/x"), "/etc/y").is_err());
     }

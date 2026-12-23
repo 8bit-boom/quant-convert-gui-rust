@@ -81,7 +81,8 @@ fn le(values: &[f32]) -> Vec<u8> {
 pub fn python_json(v: &Value) -> String {
     match v {
         Value::Object(m) => {
-            let items: Vec<String> = m.iter().map(|(k, v)| format!("{}: {}", Value::from(k.as_str()), python_json(v))).collect();
+            let items: Vec<String> =
+                m.iter().map(|(k, v)| format!("{}: {}", Value::from(k.as_str()), python_json(v))).collect();
             format!("{{{}}}", items.join(", "))
         }
         Value::Array(a) => format!("[{}]", a.iter().map(python_json).collect::<Vec<_>>().join(", ")),
@@ -140,10 +141,8 @@ fn encode_int8(w: &[f32], n: usize, k: usize, key: &str) -> (Vec<Out>, Value) {
     let mut codes = vec![0u8; n * k];
     let scales: Vec<f32> =
         w.par_chunks(k).zip(codes.par_chunks_mut(k)).map(|(row, c)| convrot::int8_row(row, c)).collect();
-    let tensors = vec![
-        out(key, Dtype::I8, vec![n, k], codes),
-        out(format!("{key}_scale"), Dtype::F32, vec![n, 1], le(&scales)),
-    ];
+    let tensors =
+        vec![out(key, Dtype::I8, vec![n, k], codes), out(format!("{key}_scale"), Dtype::F32, vec![n, 1], le(&scales))];
     (tensors, json!({"format": "int8_tensorwise"}))
 }
 
@@ -224,9 +223,7 @@ pub fn convert(
         let quantizable = t.shape.len() == 2
             && t.shape.iter().min().copied().unwrap_or(0) >= MIN_QUANTIZABLE_DIM
             && matches!(t.dtype, Dtype::F32 | Dtype::F16 | Dtype::BF16);
-        let wants_int4 = !excluded
-            && quantizable
-            && int4_re.as_ref().map_or(grouped.is_some(), |r| re_search(r, key));
+        let wants_int4 = !excluded && quantizable && int4_re.as_ref().map_or(grouped.is_some(), |r| re_search(r, key));
         let shape_ok = wants_int4
             && t.shape[1] % CONVROT_GROUPSIZE == 0
             && (grouped.is_some() || t.shape[1] % INT4_QUANT_GROUPSIZE == 0);
@@ -271,7 +268,8 @@ pub fn convert(
     }
 
     let label = if req.target == "int4" { "INT4 ConvRot".to_string() } else { req.target.to_uppercase() };
-    let mut metadata = HashMap::from([("converted_by".to_string(), format!("quant-convert-gui ({label}, comfy_kitchen layout)"))]);
+    let mut metadata =
+        HashMap::from([("converted_by".to_string(), format!("quant-convert-gui ({label}, comfy_kitchen layout)"))]);
     if !layers.is_empty() {
         metadata.insert("_quantization_metadata".into(), python_json(&json!({"layers": layers})));
     }

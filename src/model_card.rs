@@ -114,9 +114,17 @@ pub fn render(info: &CardInfo, size_bytes: Option<u64>) -> anyhow::Result<String
     }
     add(&mut b, &["## Usage", ""]);
     b.push(usage.replace("{file}", &file_name(out)));
-    add(&mut b, &["", "## Quality", "",
-        "No quality evaluation (perplexity, KL divergence, image comparisons) has been run on this file. \
-         Quantization is lossy; compare against the original for your own use case.", ""]);
+    add(
+        &mut b,
+        &[
+            "",
+            "## Quality",
+            "",
+            "No quality evaluation (perplexity, KL divergence, image comparisons) has been run on this file. \
+         Quantization is lossy; compare against the original for your own use case.",
+            "",
+        ],
+    );
     b.extend(info.notes.iter().map(|n| format!("- {n}")));
     if !info.notes.is_empty() {
         b.push(String::new());

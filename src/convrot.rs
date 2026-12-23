@@ -11,7 +11,7 @@ pub const GROUP_SIZE: usize = 16;
 /// W_rot = W @ H, H the normalized regular Hadamard matrix (4x4 kron powers),
 /// applied to each 256-wide group as radix-4 butterflies.
 pub fn rotate_row(row: &mut [f32]) {
-    debug_assert!(row.len() % CONVROT_GROUPSIZE == 0);
+    debug_assert!(row.len().is_multiple_of(CONVROT_GROUPSIZE));
     for group in row.chunks_exact_mut(CONVROT_GROUPSIZE) {
         let mut stride = 1;
         while stride < CONVROT_GROUPSIZE {
@@ -60,8 +60,8 @@ pub fn int4_row(row: &mut [f32], packed: &mut [u8]) -> f32 {
 // ------------------------------------------------------- grouped W3A8/W4A8/W5A8
 
 const LUT16: [f32; 16] = [
-    -0.980602, -0.794529, -0.638165, -0.500986, -0.377321, -0.263187, -0.155210, -0.050720, 0.052541,
-    0.156985, 0.265284, 0.379533, 0.502636, 0.638953, 0.794876, 0.980671,
+    -0.980602, -0.794529, -0.638165, -0.500986, -0.377321, -0.263187, -0.155210, -0.050720, 0.052541, 0.156985,
+    0.265284, 0.379533, 0.502636, 0.638953, 0.794876, 0.980671,
 ];
 const LUT8: [f32; 8] = [-0.923975, -0.594572, -0.336347, -0.109145, 0.109145, 0.336347, 0.594572, 0.923975];
 const KURTOSIS_GATE: f64 = -0.1;
@@ -123,7 +123,8 @@ fn nearest(codebook: &[f32], v: f32) -> usize {
 
 /// Lloyd-Max fit, for heavy-tailed layers only.
 fn fit_codebook(normalized: &[f32], levels: usize) -> Vec<f32> {
-    let samples = if normalized.len() > FIT_SAMPLE { random_sample(normalized, FIT_SAMPLE) } else { normalized.to_vec() };
+    let samples =
+        if normalized.len() > FIT_SAMPLE { random_sample(normalized, FIT_SAMPLE) } else { normalized.to_vec() };
     let mut sorted = samples.clone();
     sorted.sort_by(f32::total_cmp);
     let mut codebook: Vec<f32> = (0..levels)
@@ -178,7 +179,11 @@ pub fn decide_codebook(weight: &[f32], k: usize, bits: u32) -> Vec<f32> {
             g.iter_mut().for_each(|v| *v /= m);
         }
     });
-    let sample = if normalized.len() > KURTOSIS_SAMPLE { random_sample(&normalized, KURTOSIS_SAMPLE) } else { normalized.clone() };
+    let sample = if normalized.len() > KURTOSIS_SAMPLE {
+        random_sample(&normalized, KURTOSIS_SAMPLE)
+    } else {
+        normalized.clone()
+    };
     let len = sample.len() as f64;
     let mean = sample.iter().map(|&v| v as f64).sum::<f64>() / len;
     let var = sample.iter().map(|&v| (v as f64 - mean).powi(2)).sum::<f64>() / (len - 1.0).max(1.0);
@@ -186,7 +191,11 @@ pub fn decide_codebook(weight: &[f32], k: usize, bits: u32) -> Vec<f32> {
     let kurtosis = sample.iter().map(|&v| ((v as f64 - mean) / std).powi(4)).sum::<f64>() / len - 3.0;
     let levels = 1usize << bits;
     if kurtosis <= KURTOSIS_GATE {
-        if levels == 16 { LUT16.to_vec() } else { LUT8.to_vec() }
+        if levels == 16 {
+            LUT16.to_vec()
+        } else {
+            LUT8.to_vec()
+        }
     } else {
         fit_codebook(&normalized, levels)
     }

@@ -13,8 +13,18 @@ fn floats(bytes: &[u8]) -> Vec<f32> {
 }
 
 const TYPES: &[GgmlType] = &[
-    GgmlType::Q2_K, GgmlType::Q3_K, GgmlType::Q4_K, GgmlType::Q5_K, GgmlType::Q6_K, GgmlType::Q4_0,
-    GgmlType::Q4_1, GgmlType::Q5_0, GgmlType::Q5_1, GgmlType::Q8_0, GgmlType::BF16, GgmlType::F16,
+    GgmlType::Q2_K,
+    GgmlType::Q3_K,
+    GgmlType::Q4_K,
+    GgmlType::Q5_K,
+    GgmlType::Q6_K,
+    GgmlType::Q4_0,
+    GgmlType::Q4_1,
+    GgmlType::Q5_0,
+    GgmlType::Q5_1,
+    GgmlType::Q8_0,
+    GgmlType::BF16,
+    GgmlType::F16,
 ];
 
 #[test]
@@ -26,7 +36,8 @@ fn encoders_match_the_references() {
         let want = fixture(&format!("{}.bin", t.name()));
         assert_eq!(got.len(), want.len(), "{}", t.name());
         let size = t.row_bytes(256).unwrap();
-        let bad: Vec<usize> = (0..got.len() / size).filter(|i| got[i * size..(i + 1) * size] != want[i * size..(i + 1) * size]).collect();
+        let bad: Vec<usize> =
+            (0..got.len() / size).filter(|i| got[i * size..(i + 1) * size] != want[i * size..(i + 1) * size]).collect();
         if !bad.is_empty() {
             failures.push(format!("{}: blocks {bad:?}", t.name()));
         }

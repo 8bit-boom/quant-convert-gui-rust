@@ -1,0 +1,5 @@
+* text=auto
+*.bat -text
+*.bin binary
+*.dec binary
+*.safetensors binary

@@ -89,18 +89,16 @@ pub fn inspect_markdown(path: &Path) -> anyhow::Result<String> {
         let bpw = if e.params > 0 { e.bytes as f64 * 8.0 / e.params as f64 } else { 0.0 };
         lines.push(format!("| {name} | {} | {} | {:.0} M | {bpw:.2} |", e.count, gb(e.bytes), e.params as f64 / 1e6));
     }
-    lines.extend(["", "### Biggest tensors", "", "| Tensor | Type | Shape | Size |", "|---|---|---|---|"].map(String::from));
+    lines.extend(
+        ["", "### Biggest tensors", "", "| Tensor | Type | Shape | Size |", "|---|---|---|---|"].map(String::from),
+    );
     for t in biggest.iter().take(10) {
         // gguf order (innermost first), as llama.cpp tools print it
         let shape: Vec<u64> = t.shape.iter().rev().copied().collect();
         lines.push(format!("| {} | {} | {shape:?} | {} |", t.name, t.ttype.name(), gb(t.nbytes)));
     }
-    let metadata: BTreeMap<&str, &Value> = file
-        .fields
-        .iter()
-        .filter(|(k, _)| !k.starts_with("general."))
-        .map(|(k, v)| (k.as_str(), v))
-        .collect();
+    let metadata: BTreeMap<&str, &Value> =
+        file.fields.iter().filter(|(k, _)| !k.starts_with("general.")).map(|(k, v)| (k.as_str(), v)).collect();
     if !metadata.is_empty() {
         lines.extend(["", "### Metadata", ""].map(String::from));
         lines.extend(metadata.iter().map(|(k, v)| format!("- `{k}`: {}", value_text(v, 200))));

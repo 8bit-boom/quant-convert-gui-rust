@@ -149,7 +149,9 @@ pub fn stream(argv: &[String], opts: &StreamOptions, line: &mut dyn FnMut(&str))
                     suspended = false;
                 }
                 match opts.stop_file.map(|p| std::fs::File::create(p).map(|_| ())) {
-                    Some(Ok(())) => line("(stop requested - ctq finishes the current tensor, saves progress, then exits)\n"),
+                    Some(Ok(())) => {
+                        line("(stop requested - ctq finishes the current tensor, saves progress, then exits)\n")
+                    }
                     Some(Err(e)) => {
                         line(&format!("(couldn't write the stop file: {e} - falling back to terminating)\n"));
                         let _ = child.kill();

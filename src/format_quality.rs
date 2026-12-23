@@ -62,14 +62,7 @@ pub fn comparison_markdown() -> String {
         items
             .iter()
             .map(|q| {
-                format!(
-                    "| {} | {} | {:.1}% | {:.1}% | {}% |",
-                    q.name,
-                    stars(q.stars),
-                    q.typical,
-                    q.outliers,
-                    q.size
-                )
+                format!("| {} | {} | {:.1}% | {:.1}% | {}% |", q.name, stars(q.stars), q.typical, q.outliers, q.size)
             })
             .collect::<Vec<_>>()
             .join("\n")

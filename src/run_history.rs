@@ -32,14 +32,16 @@ fn text<'a>(e: &'a Entry, key: &str) -> &'a str {
 
 /// The most recent recorded run for `key`, excluding the one stamped `before`.
 pub fn previous<'a>(entries: &'a [Entry], key: &str, before: Option<&str>) -> Option<&'a Entry> {
-    entries.iter().rev().find(|e| {
-        text(e, "key") == key && before.is_none_or(|b| text(e, "timestamp") != b)
-    })
+    entries.iter().rev().find(|e| text(e, "key") == key && before.is_none_or(|b| text(e, "timestamp") != b))
 }
 
 /// '[loop]' line comparing this run's optimizer phase to `prev`'s.
 pub fn comparison_line(prev: &Entry, current_loop: &Map<String, Value>) -> Option<String> {
     let prev_s = prev.get("loop")?.get("total_seconds")?.as_f64()?;
+    // a run without an optimizer loop (simple rounding) recorded 0 s: nothing to compare with
+    if prev_s <= 0.0 {
+        return None;
+    }
     if current_loop.get("tensor_count").and_then(Value::as_f64).unwrap_or(0.0) == 0.0 {
         return None;
     }
@@ -132,5 +134,11 @@ mod tests {
         let r = rows(&all);
         assert_eq!(r[0][8], "~2.00× faster");
         assert_eq!(r[0][3], 2.5);
+    }
+
+    #[test]
+    fn no_verdict_against_a_run_without_a_loop() {
+        let current = json!({"total_seconds": 8.5, "tensor_count": 3});
+        assert_eq!(comparison_line(&entry("k", 0.0, "t"), current.as_object().unwrap()), None);
     }
 }

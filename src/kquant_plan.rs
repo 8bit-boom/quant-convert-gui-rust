@@ -1,7 +1,10 @@
 //! Per-tensor K-quant analysis and a size-budgeted mixed-precision plan:
 //! lowest *weight-space* squared error at a size, not an image-quality measure.
 
-use crate::gguf::{quantize::{dequantize, quantize}, GgmlType};
+use crate::gguf::{
+    quantize::{dequantize, quantize},
+    GgmlType,
+};
 use crate::util::compile_regex;
 use serde_json::{json, Value};
 use std::cmp::Ordering;
@@ -62,9 +65,16 @@ pub fn measure(
             break;
         }
         let n = sample_rows.min(e.rows).max(1);
-        let mut picked: Vec<usize> = (0..n)
-            .map(|k| if n == 1 { 0 } else { (k as f64 * (e.rows - 1) as f64 / (n - 1) as f64).round_ties_even() as usize })
-            .collect();
+        let mut picked: Vec<usize> =
+            (0..n)
+                .map(|k| {
+                    if n == 1 {
+                        0
+                    } else {
+                        (k as f64 * (e.rows - 1) as f64 / (n - 1) as f64).round_ties_even() as usize
+                    }
+                })
+                .collect();
         picked.dedup();
         let x = (e.get_rows)(&picked)?;
         if x.iter().any(|v| !v.is_finite()) {
@@ -72,10 +82,7 @@ pub fn measure(
             continue;
         }
         let scale = e.rows as f64 / picked.len() as f64;
-        let err = LADDER
-            .iter()
-            .filter_map(|&t| Some((t, roundtrip_sse(&x, e.cols, ggml(t))? * scale)))
-            .collect();
+        let err = LADDER.iter().filter_map(|&t| Some((t, roundtrip_sse(&x, e.cols, ggml(t))? * scale))).collect();
         let norm2 = x.iter().map(|&v| (v as f64).powi(2)).sum::<f64>() * scale;
         out.push(TensorMeasure { name: e.name.clone(), rows: e.rows, cols: e.cols, norm2, err });
         progress(i + 1, entries.len(), &e.name);
@@ -146,7 +153,13 @@ impl Ord for Step<'_> {
 
 /// Minimise total error with `fixed_bytes + tensors <= budget`, upgrading the
 /// steepest error-per-byte hull segment first.
-pub fn allocate(measures: &[TensorMeasure], budget: u64, fixed_bytes: u64, floor: &str, ceiling: &str) -> anyhow::Result<Plan> {
+pub fn allocate(
+    measures: &[TensorMeasure],
+    budget: u64,
+    fixed_bytes: u64,
+    floor: &str,
+    ceiling: &str,
+) -> anyhow::Result<Plan> {
     let position = |t: &str| LADDER.iter().position(|x| *x == t).ok_or_else(|| anyhow::anyhow!("unknown type {t}"));
     let (lo, hi) = (position(floor)?, position(ceiling)?);
     anyhow::ensure!(lo <= hi, "the lowest type must not be above the highest");
@@ -208,7 +221,8 @@ fn rel_rmse(err: f64, norm2: f64) -> f64 {
 }
 
 pub fn report(measures: &[TensorMeasure], plan: &Plan, fixed_bytes: u64) -> String {
-    let planned: Vec<(&TensorMeasure, &str)> = measures.iter().filter_map(|m| Some((m, *plan.assign.get(&m.name)?))).collect();
+    let planned: Vec<(&TensorMeasure, &str)> =
+        measures.iter().filter_map(|m| Some((m, *plan.assign.get(&m.name)?))).collect();
     let norm2: f64 = planned.iter().map(|(m, _)| m.norm2).sum();
     let mut lines = vec!["Mixed K-quant plan (weight-space analysis)".to_string(), String::new()];
     lines.push(format!("{:28}{:>10}{:>15}", "", "size", "weight error"));
@@ -233,7 +247,11 @@ pub fn report(measures: &[TensorMeasure], plan: &Plan, fixed_bytes: u64) -> Stri
         let of_type: Vec<_> = planned.iter().filter(|(_, x)| x == t).collect();
         if !of_type.is_empty() {
             let params: u64 = of_type.iter().map(|(m, _)| m.numel()).sum();
-            lines.push(format!("  {t:<5} {:>4} tensors  {:5.1}% of planned weights", of_type.len(), 100.0 * params as f64 / total_params as f64));
+            lines.push(format!(
+                "  {t:<5} {:>4} tensors  {:5.1}% of planned weights",
+                of_type.len(),
+                100.0 * params as f64 / total_params as f64
+            ));
         }
     }
     let average_bpw = |items: &[(&TensorMeasure, &str)]| {
@@ -245,12 +263,15 @@ pub fn report(measures: &[TensorMeasure], plan: &Plan, fixed_bytes: u64) -> Stri
     let mut blocks: BTreeMap<u64, Vec<(&TensorMeasure, &str)>> = BTreeMap::new();
     for &(m, t) in &planned {
         groups.entry(index.replace_all(&m.name, ".N.").into_owned()).or_default().push((m, t));
-        if let Some(n) = m.name.strip_prefix("blocks.").and_then(|r| r.split_once('.')).and_then(|(n, _)| n.parse().ok()) {
+        if let Some(n) =
+            m.name.strip_prefix("blocks.").and_then(|r| r.split_once('.')).and_then(|(n, _)| n.parse().ok())
+        {
             blocks.entry(n).or_default().push((m, t));
         }
     }
     lines.extend(["", "by tensor role (average bits per weight, lowest first):"].map(String::from));
-    let mut roles: Vec<(f64, &String, usize)> = groups.iter().map(|(g, items)| (average_bpw(items), g, items.len())).collect();
+    let mut roles: Vec<(f64, &String, usize)> =
+        groups.iter().map(|(g, items)| (average_bpw(items), g, items.len())).collect();
     roles.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)));
     lines.extend(roles.iter().take(12).map(|(bpw, g, n)| format!("  {bpw:5.2}  {g}  ({n})")));
     if !blocks.is_empty() {
@@ -260,7 +281,9 @@ pub fn report(measures: &[TensorMeasure], plan: &Plan, fixed_bytes: u64) -> Stri
     }
     lines.push(String::new());
     lines.extend(plan.notes.iter().map(|n| format!("note: {n}")));
-    lines.push("note: error is measured on the weights only, on a row sample. It is not an image-quality measurement.".into());
+    lines.push(
+        "note: error is measured on the weights only, on a row sample. It is not an image-quality measurement.".into(),
+    );
     lines.push("      Compare a uniform file and this plan with fixed-seed renders before trusting it.".into());
     lines.join("\n")
 }
@@ -305,7 +328,10 @@ mod tests {
                 rows: 16,
                 cols: 256,
                 get_rows: Box::new(move |rows: &[usize]| {
-                    Ok(rows.iter().flat_map(|&r| (0..256).map(move |c| ((r * 256 + c) as f32 * (0.7 + k as f32)).sin())).collect())
+                    Ok(rows
+                        .iter()
+                        .flat_map(|&r| (0..256).map(move |c| ((r * 256 + c) as f32 * (0.7 + k as f32)).sin()))
+                        .collect())
                 }),
             })
             .collect();

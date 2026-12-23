@@ -80,7 +80,10 @@ impl LoopPhaseTimer {
     pub fn finish(&mut self) -> String {
         let mut lines: Vec<String> = self.close().into_iter().collect();
         if self.tensors.is_empty() {
-            lines.push("[loop] No optimizer-loop timing found (simple mode, or ctq build without tqdm progress output).".into());
+            lines.push(
+                "[loop] No optimizer-loop timing found (simple mode, or ctq build without tqdm progress output)."
+                    .into(),
+            );
         } else {
             let (seconds, iters) = self.totals();
             lines.push(format!(
@@ -126,7 +129,11 @@ impl LoopPhaseTimer {
             (1000.0 * seconds / f.done.max(1) as f64, format!("~{seconds:.1}s"))
         };
         let chars: Vec<char> = name.chars().collect();
-        let short = if chars.len() <= 48 { name.clone() } else { format!("…{}", chars[chars.len() - 47..].iter().collect::<String>()) };
+        let short = if chars.len() <= 48 {
+            name.clone()
+        } else {
+            format!("…{}", chars[chars.len() - 47..].iter().collect::<String>())
+        };
         self.tensors.push(Tensor { name, seconds, done: f.done, total: f.total });
         Some(format!("[loop] {short}: optimizer {elapsed} ({}/{} iters, ~{ms:.1} ms/iter)", f.done, f.total))
     }

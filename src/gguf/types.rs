@@ -63,7 +63,7 @@ impl GgmlType {
     /// Bytes for a row of `width` elements, if it is a whole number of blocks.
     pub fn row_bytes(self, width: usize) -> Option<usize> {
         let (b, s) = self.block();
-        (width % b == 0).then(|| width / b * s)
+        width.is_multiple_of(b).then(|| width / b * s)
     }
     pub fn bytes_per_element(self) -> f64 {
         let (b, s) = self.block();
@@ -73,11 +73,35 @@ impl GgmlType {
 
 /// llama.cpp's `llama_ftype` values, by the name after `MOSTLY_`.
 const FILE_TYPES: &[(&str, u32)] = &[
-    ("F16", 1), ("Q4_0", 2), ("Q4_1", 3), ("Q8_0", 7), ("Q5_0", 8), ("Q5_1", 9), ("Q2_K", 10),
-    ("Q3_K_S", 11), ("Q3_K_M", 12), ("Q3_K_L", 13), ("Q4_K_S", 14), ("Q4_K_M", 15), ("Q5_K_S", 16),
-    ("Q5_K_M", 17), ("Q6_K", 18), ("IQ2_XXS", 19), ("IQ2_XS", 20), ("Q2_K_S", 21), ("IQ3_XS", 22),
-    ("IQ3_XXS", 23), ("IQ1_S", 24), ("IQ4_NL", 25), ("IQ3_S", 26), ("IQ3_M", 27), ("IQ2_S", 28),
-    ("IQ2_M", 29), ("IQ4_XS", 30), ("IQ1_M", 31), ("BF16", 32),
+    ("F16", 1),
+    ("Q4_0", 2),
+    ("Q4_1", 3),
+    ("Q8_0", 7),
+    ("Q5_0", 8),
+    ("Q5_1", 9),
+    ("Q2_K", 10),
+    ("Q3_K_S", 11),
+    ("Q3_K_M", 12),
+    ("Q3_K_L", 13),
+    ("Q4_K_S", 14),
+    ("Q4_K_M", 15),
+    ("Q5_K_S", 16),
+    ("Q5_K_M", 17),
+    ("Q6_K", 18),
+    ("IQ2_XXS", 19),
+    ("IQ2_XS", 20),
+    ("Q2_K_S", 21),
+    ("IQ3_XS", 22),
+    ("IQ3_XXS", 23),
+    ("IQ1_S", 24),
+    ("IQ4_NL", 25),
+    ("IQ3_S", 26),
+    ("IQ3_M", 27),
+    ("IQ2_S", 28),
+    ("IQ2_M", 29),
+    ("IQ4_XS", 30),
+    ("IQ1_M", 31),
+    ("BF16", 32),
 ];
 
 pub fn file_type_id(name: &str) -> Option<u32> {

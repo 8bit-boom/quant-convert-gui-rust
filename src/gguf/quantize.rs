@@ -137,7 +137,16 @@ fn q8_0(x: &[f32], out: &mut [u8]) {
 // ---------------------------------------------------------------- K-quants
 
 /// llama.cpp's make_qkx2_quants: returns (scale, -min), filling `l`.
-fn qkx2(x: &[f32], w: &[f32], nmax: i32, rmin: f32, rdelta: f32, nstep: i32, use_mad: bool, l: &mut [u8]) -> (f32, f32) {
+fn qkx2(
+    x: &[f32],
+    w: &[f32],
+    nmax: i32,
+    rmin: f32,
+    rdelta: f32,
+    nstep: i32,
+    use_mad: bool,
+    l: &mut [u8],
+) -> (f32, f32) {
     let n = x.len();
     let (mut mn, mx) = min_max(x);
     let sum_w = seq_sum(w.iter().copied());
@@ -564,7 +573,7 @@ pub fn quantize(data: &[f32], width: usize, t: GgmlType) -> Option<Vec<u8>> {
     }
     let enc = encoder(t)?;
     let (block, bytes) = t.block();
-    if width == 0 || width % block != 0 || data.len() % width != 0 {
+    if width == 0 || !width.is_multiple_of(block) || !data.len().is_multiple_of(width) {
         return None;
     }
     let mut out = vec![0u8; data.len() / block * bytes];
@@ -663,7 +672,7 @@ fn dequantize_block(t: GgmlType, b: &[u8], out: &mut [f32]) {
 pub fn dequantize(data: &[u8], t: GgmlType) -> anyhow::Result<Vec<f32>> {
     use GgmlType::*;
     let (block, bytes) = t.block();
-    anyhow::ensure!(data.len() % bytes == 0, "{} data is not a whole number of blocks", t.name());
+    anyhow::ensure!(data.len().is_multiple_of(bytes), "{} data is not a whole number of blocks", t.name());
     Ok(match t {
         F32 => data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect(),
         F64 => data.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap()) as f32).collect(),
@@ -680,7 +689,9 @@ pub fn dequantize(data: &[u8], t: GgmlType) -> anyhow::Result<Vec<f32>> {
         }
         t if super::iq::is_iq(t) => {
             let mut out = vec![0f32; data.len() / bytes * block];
-            out.par_chunks_mut(block).zip(data.par_chunks(bytes)).for_each(|(o, x)| super::iq::dequantize_block(t, x, o));
+            out.par_chunks_mut(block)
+                .zip(data.par_chunks(bytes))
+                .for_each(|(o, x)| super::iq::dequantize_block(t, x, o));
             out
         }
         _ => anyhow::bail!("dequantizing {} is not supported", t.name()),

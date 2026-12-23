@@ -45,9 +45,19 @@ impl ValueType {
     pub fn name(self) -> &'static str {
         use ValueType::*;
         match self {
-            U8 => "UINT8", I8 => "INT8", U16 => "UINT16", I16 => "INT16", U32 => "UINT32", I32 => "INT32",
-            F32 => "FLOAT32", Bool => "BOOL", String => "STRING", Array => "ARRAY", U64 => "UINT64",
-            I64 => "INT64", F64 => "FLOAT64",
+            U8 => "UINT8",
+            I8 => "INT8",
+            U16 => "UINT16",
+            I16 => "INT16",
+            U32 => "UINT32",
+            I32 => "INT32",
+            F32 => "FLOAT32",
+            Bool => "BOOL",
+            String => "STRING",
+            Array => "ARRAY",
+            U64 => "UINT64",
+            I64 => "INT64",
+            F64 => "FLOAT64",
         }
     }
 }
@@ -246,7 +256,10 @@ impl GgufFile {
         let mut c = Cursor { data: &map, pos: 0 };
         anyhow::ensure!(c.take(4)? == MAGIC, "not a GGUF file: {}", path.display());
         let version = c.u32()?;
-        anyhow::ensure!((2..=3).contains(&version), "unsupported GGUF version {version} (big-endian files are not supported)");
+        anyhow::ensure!(
+            (2..=3).contains(&version),
+            "unsupported GGUF version {version} (big-endian files are not supported)"
+        );
         let n_tensors = c.u64()?;
         let n_kv = c.u64()?;
         let mut fields = Vec::new();
@@ -261,7 +274,10 @@ impl GgufFile {
             .and_then(|(_, v)| v.as_i64())
             .map(|v| v as u64)
             .unwrap_or(DEFAULT_ALIGNMENT);
-        anyhow::ensure!(alignment > 0 && alignment.is_power_of_two() && alignment <= 1 << 20, "bad alignment {alignment}");
+        anyhow::ensure!(
+            alignment > 0 && alignment.is_power_of_two() && alignment <= 1 << 20,
+            "bad alignment {alignment}"
+        );
         let mut tensors = Vec::new();
         for _ in 0..n_tensors {
             let name = String::from_utf8_lossy(c.string()?).into_owned();
@@ -273,7 +289,8 @@ impl GgufFile {
             }
             shape.reverse();
             let tid = c.u32()?;
-            let ttype = GgmlType::from_id(tid).ok_or_else(|| anyhow::anyhow!("tensor {name}: unknown ggml type {tid}"))?;
+            let ttype =
+                GgmlType::from_id(tid).ok_or_else(|| anyhow::anyhow!("tensor {name}: unknown ggml type {tid}"))?;
             let offset = c.u64()?;
             let (block, bytes) = ttype.block();
             let elements = shape.iter().try_fold(1u64, |a, &b| a.checked_mul(b));
@@ -284,7 +301,11 @@ impl GgufFile {
         let data_start = pad(c.pos as u64, alignment);
         for t in &tensors {
             let end = data_start.checked_add(t.offset).and_then(|s| s.checked_add(t.nbytes));
-            anyhow::ensure!(end.is_some_and(|e| e <= map.len() as u64), "tensor {} runs past the end of the file - is it fully downloaded?", t.name);
+            anyhow::ensure!(
+                end.is_some_and(|e| e <= map.len() as u64),
+                "tensor {} runs past the end of the file - is it fully downloaded?",
+                t.name
+            );
         }
         Ok(Self { version, alignment, fields, tensors, data_start, map })
     }

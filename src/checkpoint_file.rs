@@ -62,7 +62,13 @@ impl Checkpoint {
                     .into());
                 }
                 let (start, end) = info.data_offsets;
-                let slot = Slot { file: i, dtype: info.dtype, shape: info.shape.clone(), start: base + start, end: base + end };
+                let slot = Slot {
+                    file: i,
+                    dtype: info.dtype,
+                    shape: info.shape.clone(),
+                    start: base + start,
+                    end: base + end,
+                };
                 slots.insert(name.clone(), slot);
                 keys.push(name);
             }

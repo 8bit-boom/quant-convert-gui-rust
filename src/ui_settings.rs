@@ -9,10 +9,7 @@ pub fn settings_path(app_dir: &Path) -> PathBuf {
 
 /// All saved settings; empty on a missing or corrupt file.
 pub fn load_settings(app_dir: &Path) -> Map<String, Value> {
-    std::fs::read(settings_path(app_dir))
-        .ok()
-        .and_then(|raw| serde_json::from_slice(&raw).ok())
-        .unwrap_or_default()
+    std::fs::read(settings_path(app_dir)).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default()
 }
 
 pub fn set_setting(app_dir: &Path, key: &str, value: Value) -> anyhow::Result<()> {

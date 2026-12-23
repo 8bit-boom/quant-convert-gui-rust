@@ -99,7 +99,9 @@ impl EnvReport {
             return (true, "Ready.".into()); // built in
         }
         if self.ctq_executable.is_none() && !self.ctq_importable {
-            return no("convert_to_quant (ctq) isn't installed. See the Environment tab for the install command.".into());
+            return no(
+                "convert_to_quant (ctq) isn't installed. See the Environment tab for the install command.".into()
+            );
         }
         if self.torch_version.is_none() {
             return no("PyTorch isn't installed. ctq needs it even for CPU-only conversions.".into());
@@ -137,9 +139,16 @@ pub fn report_markdown(r: &EnvReport) -> String {
     [
         format!("**Python** (for ctq and llama.cpp's converter) — {} {python}", ok(r.python_version.is_some())),
         format!("**ctq (convert_to_quant)** — {} {ctq}{version}", ok(r.ctq_executable.is_some() || r.ctq_importable)),
-        format!("**PyTorch** — {} {}", ok(r.torch_version.is_some()), r.torch_version.as_deref().unwrap_or("not installed")),
+        format!(
+            "**PyTorch** — {} {}",
+            ok(r.torch_version.is_some()),
+            r.torch_version.as_deref().unwrap_or("not installed")
+        ),
         format!("**CUDA GPU** — {} {gpu}", ok(r.cuda_available)),
-        format!("**GPU family** — {family}{}", if family == "ampere" { " (no FP8/NVFP4/MXFP8 hardware — use INT8)" } else { "" }),
+        format!(
+            "**GPU family** — {family}{}",
+            if family == "ampere" { " (no FP8/NVFP4/MXFP8 hardware — use INT8)" } else { "" }
+        ),
         format!("**Ada/Hopper/Blackwell (for FP8)** — {}", ok(r.is_ada_or_newer())),
         format!("**Blackwell (for NVFP4/MXFP8)** — {}", ok(r.is_blackwell())),
         format!("**Triton** (for ctq's INT8 kernels) — {}", ok(r.triton_installed)),

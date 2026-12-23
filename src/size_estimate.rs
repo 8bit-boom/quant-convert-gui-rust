@@ -76,9 +76,15 @@ pub fn read_tensor_headers(path: &str) -> anyhow::Result<Vec<TensorHeader>> {
             if name == "__metadata__" {
                 continue;
             }
-            let Some(offsets) = info.get("data_offsets").and_then(Value::as_array).filter(|o| o.len() == 2) else { continue };
+            let Some(offsets) = info.get("data_offsets").and_then(Value::as_array).filter(|o| o.len() == 2) else {
+                continue;
+            };
             let nbytes = offsets[1].as_u64().unwrap_or(0).saturating_sub(offsets[0].as_u64().unwrap_or(0));
-            let shape = info.get("shape").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
+            let shape = info
+                .get("shape")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_u64).collect())
+                .unwrap_or_default();
             let dtype = info.get("dtype").and_then(Value::as_str).unwrap_or("F32").to_string();
             out.push(TensorHeader { name, dtype, shape, nbytes });
         }
@@ -178,7 +184,9 @@ pub fn estimate_int4_mixed(
             && (grouped.is_some() || t.shape[1] % INT4_QUANT_GROUPSIZE as u64 == 0);
         let (bytes, quantized) = match grouped {
             // bits/8 per weight + one fp8 scale per 16 weights + one fp32 scale per row
-            Some((bits, _)) if shape_ok => ((t.elements() * (bits as f64 / 8.0 + 1.0 / 16.0)) as u64 + 4 * t.shape[0], true),
+            Some((bits, _)) if shape_ok => {
+                ((t.elements() * (bits as f64 / 8.0 + 1.0 / 16.0)) as u64 + 4 * t.shape[0], true)
+            }
             _ if shape_ok => ((t.elements() * 0.5 * 1.02) as u64, true),
             _ if !excluded && t.is_linear() && fallback_int8 => ((t.elements() * 1.01) as u64, true),
             _ => (t.nbytes, false),
@@ -194,7 +202,12 @@ pub fn estimate_int4_mixed(
 }
 
 /// Shares the converter's own arch detection and F32 fallback rules.
-pub fn estimate_gguf(tensors: &[TensorHeader], quant_type: &str, preset: &str, exclude_regex: Option<&str>) -> anyhow::Result<SizeEstimate> {
+pub fn estimate_gguf(
+    tensors: &[TensorHeader],
+    quant_type: &str,
+    preset: &str,
+    exclude_regex: Option<&str>,
+) -> anyhow::Result<SizeEstimate> {
     let info = preset_info(preset);
     let exclude_re = optional_regex(exclude_regex)?;
     let base = gg::label_type(quant_type);
@@ -242,11 +255,19 @@ pub fn format_estimate_markdown(est: &SizeEstimate, gpu_vram_gb: Option<f64>) ->
     } else {
         0.0
     };
-    let change = if reduction >= 0.0 { format!("{reduction:.0}% smaller") } else { format!("{:.0}% larger", -reduction) };
+    let change =
+        if reduction >= 0.0 { format!("{reduction:.0}% smaller") } else { format!("{:.0}% larger", -reduction) };
     let removed = if est.removed_count > 0 { format!(", {} removed", est.removed_count) } else { String::new() };
     let mut lines = vec![
-        format!("**Original:** {}  →  **Estimated output:** ~{} ({change})", human_size(est.original_bytes), human_size(est.estimated_bytes)),
-        format!("{} tensor(s) quantized, {} kept at full precision{removed} (of {} total).", est.quantized_count, est.kept_count, est.total_count),
+        format!(
+            "**Original:** {}  →  **Estimated output:** ~{} ({change})",
+            human_size(est.original_bytes),
+            human_size(est.estimated_bytes)
+        ),
+        format!(
+            "{} tensor(s) quantized, {} kept at full precision{removed} (of {} total).",
+            est.quantized_count, est.kept_count, est.total_count
+        ),
     ];
     if let Some(gb) = gpu_vram_gb.filter(|g| *g > 0.0) {
         let vram = gb * (1u64 << 30) as f64;
@@ -276,14 +297,23 @@ pub fn estimate_from_file(path: &str, opts: &ConvertOptions, vram: Option<f64>) 
         .map_or_else(|e| e, |est| format_estimate_markdown(&est, vram))
 }
 
-pub fn estimate_gguf_from_file(path: &str, quant_type: &str, preset: &str, exclude_regex: Option<&str>, vram: Option<f64>) -> String {
+pub fn estimate_gguf_from_file(
+    path: &str,
+    quant_type: &str,
+    preset: &str,
+    exclude_regex: Option<&str>,
+    vram: Option<f64>,
+) -> String {
     let tensors = match headers_or_message(path) {
         Ok(t) => t,
         Err(e) => return e,
     };
     let names: std::collections::HashSet<&str> = tensors.iter().map(|t| t.name.as_str()).collect();
     let Some(arch) = gg::detect_arch(|k| names.contains(k)) else {
-        return format!("Unknown model architecture - GGUF export only recognizes: {}. This file doesn't match any of them.", gg::supported_arch_names());
+        return format!(
+            "Unknown model architecture - GGUF export only recognizes: {}. This file doesn't match any of them.",
+            gg::supported_arch_names()
+        );
     };
     match estimate_gguf(&tensors, quant_type, preset, exclude_regex) {
         Ok(est) => format!("Detected architecture: **{}**\n\n{}", arch.arch, format_estimate_markdown(&est, vram)),
@@ -301,6 +331,8 @@ pub fn estimate_int4_mixed_from_file(
     target: &str,
 ) -> String {
     headers_or_message(path)
-        .and_then(|t| estimate_int4_mixed(&t, int4_regex, preset, exclude_regex, fallback_int8, target).map_err(|e| e.to_string()))
+        .and_then(|t| {
+            estimate_int4_mixed(&t, int4_regex, preset, exclude_regex, fallback_int8, target).map_err(|e| e.to_string())
+        })
         .map_or_else(|e| e, |est| format_estimate_markdown(&est, vram))
 }

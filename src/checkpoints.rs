@@ -118,8 +118,7 @@ fn is_plain_name(id: &str) -> bool {
 /// Newest first; half-written checkpoint dirs are skipped.
 pub fn list_checkpoints(root: &Path) -> Vec<Checkpoint> {
     let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
-    let mut out: Vec<Checkpoint> =
-        entries.flatten().filter_map(|e| read_manifest(&e.path()).ok()).collect();
+    let mut out: Vec<Checkpoint> = entries.flatten().filter_map(|e| read_manifest(&e.path()).ok()).collect();
     out.sort_by(|a, b| (&b.created_at, b.id()).cmp(&(&a.created_at, a.id())));
     out
 }

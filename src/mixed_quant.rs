@@ -66,8 +66,15 @@ const FIT_EMBD: &str = "Q4_K";
 const FIT_OUTPUT: &str = "Q6_K";
 
 const NOT_QUANTISED: &[&str] = &[
-    "_norm.weight", "ffn_gate_inp.weight", "ffn_gate_tid2eid.weight", "engram_gate.weight", "altup",
-    "laurel", "per_layer_model_proj", "ssm_conv1d", "shortconv.conv.weight",
+    "_norm.weight",
+    "ffn_gate_inp.weight",
+    "ffn_gate_tid2eid.weight",
+    "engram_gate.weight",
+    "altup",
+    "laurel",
+    "per_layer_model_proj",
+    "ssm_conv1d",
+    "shortconv.conv.weight",
 ];
 
 pub fn preset(id: &str) -> Option<&'static Preset> {
@@ -87,10 +94,16 @@ fn role_names(arch: &str) -> Vec<(&'static str, Vec<&'static str>)> {
     }
     let mut roles = vec![("attn_kvo", kvo), ("attn_q", vec!["attn_q"])];
     if hybrid {
-        roles.push(("lin", vec!["attn_qkv_gate", "attn_qkv", "attn_gate", "ssm_out", "ssm_beta_alpha", "ssm_beta", "ssm_alpha"]));
+        roles.push((
+            "lin",
+            vec!["attn_qkv_gate", "attn_qkv", "attn_gate", "ssm_out", "ssm_beta_alpha", "ssm_beta", "ssm_alpha"],
+        ));
     }
     roles.push(("ffn_down", vec!["ffn_down", "ffn_down_exps", "ffn_down_shexp"]));
-    roles.push(("ffn_updown", vec!["ffn_up", "ffn_gate", "ffn_up_exps", "ffn_gate_exps", "ffn_up_shexp", "ffn_gate_shexp"]));
+    roles.push((
+        "ffn_updown",
+        vec!["ffn_up", "ffn_gate", "ffn_up_exps", "ffn_gate_exps", "ffn_up_shexp", "ffn_gate_shexp"],
+    ));
     roles
 }
 
@@ -163,7 +176,8 @@ pub fn build_rules(p: &Preset, arch: &str, n_layer: Option<u64>, names: &[&str])
 
 /// llama-quantize options of a rule list (placed before the file names).
 pub fn flags(output: &str, embd: &str, rules: &Rules) -> Vec<String> {
-    let mut out: Vec<String> = ["--output-tensor-type", output, "--token-embedding-type", embd].map(String::from).to_vec();
+    let mut out: Vec<String> =
+        ["--output-tensor-type", output, "--token-embedding-type", embd].map(String::from).to_vec();
     for (rx, t) in rules {
         out.push("--tensor-type".into());
         out.push(format!("{rx}={t}"));
@@ -183,7 +197,7 @@ fn quantizable(t: &TensorInfo) -> bool {
 /// The type a tensor really gets when its row length doesn't fit the block size.
 fn effective_type(t: &str, ncols: u64) -> &str {
     let block = |t: &str, default: u64| GgmlType::from_name(t).map_or(default, |t| t.block().0 as u64);
-    if ncols % block(t, 256) == 0 {
+    if ncols.is_multiple_of(block(t, 256)) {
         return t;
     }
     let fallback = match t {
@@ -193,7 +207,7 @@ fn effective_type(t: &str, ncols: u64) -> &str {
         "Q6_K" => "Q8_0",
         other => other,
     };
-    if ncols % block(fallback, 32) == 0 {
+    if ncols.is_multiple_of(block(fallback, 32)) {
         fallback
     } else {
         "F16"
@@ -297,7 +311,10 @@ impl Model {
         let (rules, mut notes) = build_rules(p, &self.arch, self.n_layer, &self.names());
         let estimate = self.estimate(&rules, p.base, p.embd, p.output)?;
         if estimate.unmatched > 0 {
-            notes.push(format!("{} tensors are named by no rule and follow the base type {} (the size of those is approximate).", estimate.unmatched, p.base));
+            notes.push(format!(
+                "{} tensors are named by no rule and follow the base type {} (the size of those is approximate).",
+                estimate.unmatched, p.base
+            ));
         }
         Ok(Plan {
             id: p.id,
@@ -332,7 +349,10 @@ pub fn read_importance(path: &Path) -> anyhow::Result<HashMap<String, f64>> {
         anyhow::anyhow!("The matrix {name} could not be read as a GGUF matrix here ({e}); a legacy .dat file cannot be used for fitting.")
     })?;
     let floats = |t: &TensorInfo| -> anyhow::Result<Vec<f32>> {
-        anyhow::ensure!(t.ttype == GgmlType::F32, "The matrix holds its statistics in a form this program does not read (not float32).");
+        anyhow::ensure!(
+            t.ttype == GgmlType::F32,
+            "The matrix holds its statistics in a form this program does not read (not float32)."
+        );
         Ok(file.data(t).chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
     };
     let mut out = HashMap::new();
@@ -378,10 +398,15 @@ fn compress(assign: &[(&str, usize)]) -> Rules {
     for &(name, level) in assign {
         match block_index(name) {
             Some((i, suffix)) => {
-                groups.entry((suffix.to_string(), std::cmp::Reverse(level))).or_insert_with(|| (true, BTreeSet::new(), suffix.to_string())).1.insert(i);
+                groups
+                    .entry((suffix.to_string(), std::cmp::Reverse(level)))
+                    .or_insert_with(|| (true, BTreeSet::new(), suffix.to_string()))
+                    .1
+                    .insert(i);
             }
             None => {
-                groups.insert((format!("~{name}"), std::cmp::Reverse(level)), (false, BTreeSet::new(), name.to_string()));
+                groups
+                    .insert((format!("~{name}"), std::cmp::Reverse(level)), (false, BTreeSet::new(), name.to_string()));
             }
         }
     }
@@ -470,7 +495,8 @@ pub fn fit(model: &Model, target_bytes: u64, importance: &HashMap<String, f64>) 
     let mut notes = Vec::new();
     let mut upgrades = 0;
     if fits {
-        let entry = |i: usize, lv: usize| Upgrade { priority: priority(i, lv), name: &free[i].name, index: i, level: lv };
+        let entry =
+            |i: usize, lv: usize| Upgrade { priority: priority(i, lv), name: &free[i].name, index: i, level: lv };
         let mut heap: BinaryHeap<Upgrade> = (0..free.len()).map(|i| entry(i, 0)).collect();
         while let Some(u) = heap.pop() {
             let extra = size(u.index, u.level + 1) - size(u.index, u.level);
@@ -485,7 +511,12 @@ pub fn fit(model: &Model, target_bytes: u64, importance: &HashMap<String, f64>) 
             }
         }
     } else {
-        notes.push(format!("Even the lowest types ({}) need {:.2} GB, more than the {:.2} GB asked for; the lowest ones are given.", LEVELS[0], min_bytes / 1e9, target / 1e9));
+        notes.push(format!(
+            "Even the lowest types ({}) need {:.2} GB, more than the {:.2} GB asked for; the lowest ones are given.",
+            LEVELS[0],
+            min_bytes / 1e9,
+            target / 1e9
+        ));
     }
     if fits && total >= max_bytes - 1.0 {
         notes.push(format!("The size asked for is more than the highest types ({}) can use ({:.2} GB): every tensor got the highest type.", LEVELS[top], max_bytes / 1e9));
@@ -538,10 +569,16 @@ pub fn for_export(quant: &str, f16: &Path, target_gb: Option<f64>, matrix: Optio
         }),
         Err(why) => {
             let plans = PRESETS.iter().map(|p| model.preset_plan(p)).collect::<anyhow::Result<Vec<_>>>()?;
-            let fitting = plans.iter().filter(|p| target > 0.0 && p.estimate.bytes as f64 <= target).max_by_key(|p| p.estimate.bytes);
+            let fitting = plans
+                .iter()
+                .filter(|p| target > 0.0 && p.estimate.bytes as f64 <= target)
+                .max_by_key(|p| p.estimate.bytes);
             let pick = fitting.or_else(|| plans.iter().min_by_key(|p| p.estimate.bytes)).expect("there are presets");
             let mut pick = pick.clone();
-            pick.notes.push(format!("Fit to a size could not be done ({why}) The preset \"{}\" was used instead.", pick.label));
+            pick.notes.push(format!(
+                "Fit to a size could not be done ({why}) The preset \"{}\" was used instead.",
+                pick.label
+            ));
             Ok(pick)
         }
     }
@@ -555,7 +592,9 @@ pub fn plan_report(gguf: &Path, target_gb: Option<f64>, matrix: Option<&Path>) -
     let presets = PRESETS.iter().map(|p| model.preset_plan(p)).collect::<anyhow::Result<Vec<_>>>()?;
     let fitted = target_gb.filter(|g| *g > 0.0).map(|gb| {
         let result = matrix
-            .ok_or_else(|| anyhow::anyhow!("Choose a saved importance matrix: the fit needs its per-tensor statistics."))
+            .ok_or_else(|| {
+                anyhow::anyhow!("Choose a saved importance matrix: the fit needs its per-tensor statistics.")
+            })
             .and_then(|m| fit(&model, (gb * 1e9) as u64, &read_importance(m)?));
         match result {
             Ok(f) => json!({"ok": true, "label": FIT_LABEL, "fit": f}),

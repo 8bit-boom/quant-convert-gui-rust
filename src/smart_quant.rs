@@ -4,7 +4,10 @@
 //!
 //! Shapes here are numpy order (input channels LAST).
 
-use crate::gguf::{quantize::{dequantize, quantize}, GgmlType, GgufFile};
+use crate::gguf::{
+    quantize::{dequantize, quantize},
+    GgmlType, GgufFile,
+};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
@@ -77,7 +80,8 @@ fn load_legacy(path: &Path) -> anyhow::Result<Profiles> {
     let data = std::fs::read(path)?;
     let mut at = 0usize;
     let mut take = |n: usize| -> anyhow::Result<&[u8]> {
-        let end = at.checked_add(n).filter(|e| *e <= data.len()).ok_or_else(|| anyhow::anyhow!("truncated imatrix file"))?;
+        let end =
+            at.checked_add(n).filter(|e| *e <= data.len()).ok_or_else(|| anyhow::anyhow!("truncated imatrix file"))?;
         let s = &data[at..end];
         at = end;
         Ok(s)
@@ -198,7 +202,11 @@ pub fn score_tensor(name: &str, shape: &[u64], data: &[f32], profiles: &Profiles
 }
 
 /// Score every scorable tensor of an F32/F16/BF16 reference GGUF.
-pub fn score_model(reference: &Path, imatrix: &Path, progress: &mut dyn FnMut(&str)) -> anyhow::Result<Vec<TensorScore>> {
+pub fn score_model(
+    reference: &Path,
+    imatrix: &Path,
+    progress: &mut dyn FnMut(&str),
+) -> anyhow::Result<Vec<TensorScore>> {
     anyhow::ensure!(reference.is_file(), "reference GGUF not found: {}", reference.display());
     let profiles = load_imatrix(imatrix)?;
     let file = GgufFile::open(reference)?;
@@ -251,7 +259,8 @@ pub fn assign_k_ladder(scores: &[TensorScore], budget: u64) -> anyhow::Result<(A
     let primary = SCORABLE_TYPES[0];
     let scored: Vec<&TensorScore> = scores.iter().filter(|s| s.skipped.is_empty() && !s.err.is_empty()).collect();
     anyhow::ensure!(!scored.is_empty(), "no scorable tensors - is this a float reference GGUF?");
-    let sens: HashMap<&str, f64> = scored.iter().map(|s| (s.name.as_str(), s.err.get(primary).copied().unwrap_or(0.0))).collect();
+    let sens: HashMap<&str, f64> =
+        scored.iter().map(|s| (s.name.as_str(), s.err.get(primary).copied().unwrap_or(0.0))).collect();
     let ladder_index = |t: &str| K_LADDER.iter().position(|x| *x == t).expect("on the ladder");
     let (base, floor) = (ladder_index("q4_k"), ladder_index(DEFAULT_FLOOR));
 
@@ -284,11 +293,13 @@ pub fn assign_k_ladder(scores: &[TensorScore], budget: u64) -> anyhow::Result<(A
     };
     let mut size: u64 = scores.iter().map(|s| bytes_of(s, &cur)).sum();
 
-    let mut movable: Vec<&TensorScore> = scored.iter().copied().filter(|s| !is_sensitive_name(&s.name) && rungs.contains_key(s.name.as_str())).collect();
+    let mut movable: Vec<&TensorScore> =
+        scored.iter().copied().filter(|s| !is_sensitive_name(&s.name) && rungs.contains_key(s.name.as_str())).collect();
     movable.sort_by(|a, b| sens[a.name.as_str()].total_cmp(&sens[b.name.as_str()]));
     // MoE two-zone layout: experts carry the average, the few other weights start at the top
     let (experts, others): (Vec<&TensorScore>, Vec<&TensorScore>) = movable.iter().copied().partition(|s| s.is_moe());
-    let others_top: u64 = others.iter().map(|s| type_bytes(&s.shape, rungs[s.name.as_str()].last().expect("non-empty"))).sum();
+    let others_top: u64 =
+        others.iter().map(|s| type_bytes(&s.shape, rungs[s.name.as_str()].last().expect("non-empty"))).sum();
     let two_zone = !experts.is_empty() && others_top as f64 <= 0.55 * budget as f64;
     let share = 100.0 * others_top as f64 / budget.max(1) as f64;
     let mut report = vec![format!(
@@ -372,7 +383,9 @@ pub fn assign_k_ladder(scores: &[TensorScore], budget: u64) -> anyhow::Result<(A
     }
     up.reverse(); // most sensitive first
     down.truncate(5);
-    let list = |v: &[&&TensorScore]| v.iter().take(5).map(|s| format!("{}->{}", s.name, assignment[&s.name])).collect::<Vec<_>>().join(", ");
+    let list = |v: &[&&TensorScore]| {
+        v.iter().take(5).map(|s| format!("{}->{}", s.name, assignment[&s.name])).collect::<Vec<_>>().join(", ")
+    };
     if !up.is_empty() {
         report.push(format!("most upgraded: {}", list(&up)));
     }
@@ -467,12 +480,22 @@ pub fn report_markdown(scores: &[TensorScore], assignment: &Assignment, report: 
     if !moe.is_empty() {
         out.extend(["", "## MoE per-expert sensitivity", ""].map(String::from));
         out.push("Spread = how much harder the worst expert is vs the best. Large spread on a tensor = headroom if per-expert assignment ever lands in llama-quantize.".into());
-        out.extend(["", "| Tensor | Experts | rmse min (expert) | rmse max (expert) | Spread |", "|---|---|---|---|---|"].map(String::from));
+        out.extend(
+            ["", "| Tensor | Experts | rmse min (expert) | rmse max (expert) | Spread |", "|---|---|---|---|---|"]
+                .map(String::from),
+        );
         for s in moe {
-            let at = |better: fn(f64, f64) -> bool| (1..s.group_err.len()).fold(0, |b, i| if better(s.group_err[i], s.group_err[b]) { i } else { b });
+            let at = |better: fn(f64, f64) -> bool| {
+                (1..s.group_err.len()).fold(0, |b, i| if better(s.group_err[i], s.group_err[b]) { i } else { b })
+            };
             let (lo, hi) = (at(|a, b| a < b), at(|a, b| a > b));
             let (emin, emax) = (s.group_err[lo], s.group_err[hi]);
-            out.push(format!("| {} | {} | {emin:.4e} ({lo}) | {emax:.4e} ({hi}) | x{:.2} |", s.name, s.group_err.len(), emax / emin.max(1e-12)));
+            out.push(format!(
+                "| {} | {} | {emin:.4e} ({lo}) | {emax:.4e} ({hi}) | x{:.2} |",
+                s.name,
+                s.group_err.len(),
+                emax / emin.max(1e-12)
+            ));
         }
     }
     out.join("\n") + "\n"
@@ -483,13 +506,18 @@ mod tests {
     use super::*;
 
     fn tensor(name: &str, rows: u64, amplitude: f32) -> TensorScore {
-        let data: Vec<f32> = (0..rows * 256).map(|i| ((i * 2654435761) % 1000) as f32 / 1000.0 * amplitude - amplitude / 2.0).collect();
+        let data: Vec<f32> =
+            (0..rows * 256).map(|i| ((i * 2654435761) % 1000) as f32 / 1000.0 * amplitude - amplitude / 2.0).collect();
         score_tensor(name, &[rows, 256], &data, &Profiles::new())
     }
 
     #[test]
     fn the_budget_decides_the_types_and_sensitive_tensors_stay_high() {
-        let scores = vec![tensor("blk.0.a.weight", 8, 0.1), tensor("blk.0.b.weight", 8, 2.0), TensorScore::meta("token_embd.weight", &[8, 256])];
+        let scores = vec![
+            tensor("blk.0.a.weight", 8, 0.1),
+            tensor("blk.0.b.weight", 8, 2.0),
+            TensorScore::meta("token_embd.weight", &[8, 256]),
+        ];
         assert!(scores[0].err["q8_0"] < scores[0].err["q4_0"]);
         let (small, _) = assign_k_ladder(&scores, 1).unwrap();
         assert_eq!(small["blk.0.a.weight"], "iq3_xxs");

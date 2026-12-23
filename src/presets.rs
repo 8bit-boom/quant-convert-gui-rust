@@ -69,7 +69,8 @@ pub fn fallback_filters() -> Filters {
 
 /// The live registry from the installed convert_to_quant, if it can be asked.
 fn live_filters() -> Option<Filters> {
-    const SCRIPT: &str = "import json\nfrom convert_to_quant.constants import MODEL_FILTERS as F\nprint(json.dumps(F, default=list))";
+    const SCRIPT: &str =
+        "import json\nfrom convert_to_quant.constants import MODEL_FILTERS as F\nprint(json.dumps(F, default=list))";
     let out = capture(Command::new(default_python()).args(["-c", SCRIPT]), std::time::Duration::from_secs(60)).ok()?;
     if !out.success {
         return None;
@@ -194,9 +195,10 @@ pub fn family(key: &str) -> Option<&'static Family> {
 
 pub fn detect_family(name_hint: &str) -> Option<&'static Family> {
     let lowered = name_hint.to_lowercase();
-    DETECTION_ORDER.iter().filter_map(|k| family(k)).find(|f| {
-        f.patterns.iter().any(|p| re_search(&fancy_regex::Regex::new(p).expect("static regex"), &lowered))
-    })
+    DETECTION_ORDER
+        .iter()
+        .filter_map(|k| family(k))
+        .find(|f| f.patterns.iter().any(|p| re_search(&fancy_regex::Regex::new(p).expect("static regex"), &lowered)))
 }
 
 pub fn size_hint(f: &Family) -> String {

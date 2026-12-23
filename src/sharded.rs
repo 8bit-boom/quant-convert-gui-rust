@@ -101,8 +101,11 @@ fn from_index(index_path: &Path) -> Result<ShardSet, ShardError> {
         .map_err(|e| e.to_string())
         .and_then(|raw| serde_json::from_slice(&raw).map_err(|e| e.to_string()))
         .map_err(|e| ShardError(format!("Couldn't read the shard index {name}: {e}")))?;
-    let Some(map) = data.get("weight_map") else { return err(format!("Couldn't read the shard index {name}: 'weight_map'")) };
-    let weight_map: Option<HashMap<String, String>> = serde_json::from_value(map.clone()).ok().filter(|m: &HashMap<_, _>| !m.is_empty());
+    let Some(map) = data.get("weight_map") else {
+        return err(format!("Couldn't read the shard index {name}: 'weight_map'"));
+    };
+    let weight_map: Option<HashMap<String, String>> =
+        serde_json::from_value(map.clone()).ok().filter(|m: &HashMap<_, _>| !m.is_empty());
     let Some(weight_map) = weight_map else { return err(format!("{name} has an empty or invalid weight_map.")) };
 
     let mut names: Vec<&String> = weight_map.values().collect::<BTreeSet<_>>().into_iter().collect();
@@ -124,7 +127,10 @@ fn from_index(index_path: &Path) -> Result<ShardSet, ShardError> {
     names.sort_by_key(|n| (parse_shard_name(n).map_or(0, |s| s.idx), n.to_string()));
     Ok(ShardSet {
         files: names.iter().map(|n| dir.join(n)).collect(),
-        logical_name: name.strip_suffix(INDEX_SUFFIX).map(str::to_string).unwrap_or_else(|| crate::util::file_stem(index_path)),
+        logical_name: name
+            .strip_suffix(INDEX_SUFFIX)
+            .map(str::to_string)
+            .unwrap_or_else(|| crate::util::file_stem(index_path)),
         index_path: Some(index_path.to_path_buf()),
         weight_map: Some(weight_map),
     })
@@ -166,7 +172,12 @@ fn from_shard_file(path: &Path, parsed: &ShardName) -> Result<ShardSet, ShardErr
     if index.is_file() {
         return from_index(&index);
     }
-    Ok(ShardSet { files: found.into_values().collect(), logical_name: prefix.clone(), index_path: None, weight_map: None })
+    Ok(ShardSet {
+        files: found.into_values().collect(),
+        logical_name: prefix.clone(),
+        index_path: None,
+        weight_map: None,
+    })
 }
 
 fn from_directory(dir: &Path) -> Result<Option<ShardSet>, ShardError> {
@@ -178,7 +189,9 @@ fn from_directory(dir: &Path) -> Result<Option<ShardSet>, ShardError> {
         1 => return from_index(&dir.join(indexes[0])).map(Some),
         n => {
             let list = indexes.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ");
-            return err(format!("{dir_label}/ contains {n} shard indexes ({list}). Point at the one you want directly."));
+            return err(format!(
+                "{dir_label}/ contains {n} shard indexes ({list}). Point at the one you want directly."
+            ));
         }
     }
     let mut groups: BTreeMap<(String, u32), (PathBuf, ShardName)> = BTreeMap::new();
@@ -228,7 +241,11 @@ pub fn input_exists(path: impl AsRef<Path>) -> bool {
 pub fn describe(path: impl AsRef<Path>) -> Result<String, ShardError> {
     Ok(find_shards(path)?
         .map(|s| {
-            let idx = s.index_path.as_ref().map(|p| format!(", index: {}", file_name(p))).unwrap_or_else(|| ", no index file".into());
+            let idx = s
+                .index_path
+                .as_ref()
+                .map(|p| format!(", index: {}", file_name(p)))
+                .unwrap_or_else(|| ", no index file".into());
             format!("{} shards, {}{idx}", s.files.len(), crate::util::human_size(s.total_bytes()))
         })
         .unwrap_or_default())
@@ -251,7 +268,8 @@ pub fn read_header(path: impl AsRef<Path>) -> Result<(Map<String, Value>, u64), 
     }
     let mut body = vec![0u8; n as usize];
     f.read_exact(&mut body).map_err(io)?;
-    let header = serde_json::from_slice(&body).map_err(|e| ShardError(format!("Couldn't parse {name}'s safetensors header: {e}")))?;
+    let header = serde_json::from_slice(&body)
+        .map_err(|e| ShardError(format!("Couldn't parse {name}'s safetensors header: {e}")))?;
     Ok((header, 8 + n))
 }
 
@@ -275,14 +293,21 @@ fn merge_plan(set: &ShardSet) -> Result<(Vec<u8>, Vec<Entry>, u64), ShardError> 
         let mut items = Vec::new();
         for (name, info) in header {
             let offsets = info.get("data_offsets").and_then(Value::as_array);
-            let range = offsets.and_then(|o| Some((o.first()?.as_u64()?, o.get(1)?.as_u64()?))).filter(|(lo, hi)| hi >= lo);
-            let Some((lo, hi)) = range else { return err(format!("{}: tensor '{name}' has bad data_offsets", file_name(shard))) };
+            let range =
+                offsets.and_then(|o| Some((o.first()?.as_u64()?, o.get(1)?.as_u64()?))).filter(|(lo, hi)| hi >= lo);
+            let Some((lo, hi)) = range else {
+                return err(format!("{}: tensor '{name}' has bad data_offsets", file_name(shard)));
+            };
             items.push((lo, hi, name, info));
         }
         items.sort_by_key(|t| t.0);
         for (lo, hi, name, info) in items {
             if let Some(&other) = seen.get(&name) {
-                return err(format!("Tensor '{name}' appears in both {} and {}.", file_name(&set.files[other]), file_name(shard)));
+                return err(format!(
+                    "Tensor '{name}' appears in both {} and {}.",
+                    file_name(&set.files[other]),
+                    file_name(shard)
+                ));
             }
             seen.insert(name.clone(), i);
             tensors.push((name, info, Entry { shard: i, start: data_start + lo, len: hi - lo }));
@@ -359,7 +384,10 @@ pub fn merge(set: &ShardSet, out_path: &Path, progress: &mut dyn FnMut(u64, u64,
             let mut left = e.len;
             while left > 0 {
                 let n = src.read(&mut buf[..(left.min(COPY_CHUNK as u64) as usize)])?;
-                anyhow::ensure!(n > 0, ShardError(format!("{} ended early - is it fully downloaded?", file_name(shard))));
+                anyhow::ensure!(
+                    n > 0,
+                    ShardError(format!("{} ended early - is it fully downloaded?", file_name(shard)))
+                );
                 out.write_all(&buf[..n])?;
                 left -= n as u64;
                 done += n as u64;

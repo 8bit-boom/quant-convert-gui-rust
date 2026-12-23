@@ -18,10 +18,42 @@ pub const DIRECT_OUTTYPE_CHOICES: &[&str] = &["auto", "f16", "bf16", "q8_0", "f3
 
 /// What `llama-quantize --help` reports (aliases omitted).
 pub const QUANT_TYPE_CHOICES: &[&str] = &[
-    "Q8_0", "Q6_K", "Q5_K_M", "Q5_K_S", "Q5_1", "Q5_0", "Q4_K_M", "Q4_K_S", "Q4_1", "Q4_0",
-    "Q3_K_L", "Q3_K_M", "Q3_K_S", "Q2_K", "Q2_K_S", "IQ4_XS", "IQ4_NL", "IQ3_M", "IQ3_S", "IQ3_XS",
-    "IQ3_XXS", "IQ2_M", "IQ2_S", "IQ2_XS", "IQ2_XXS", "IQ1_M", "IQ1_S", "TQ2_0", "TQ1_0", "Q1_0",
-    "Q2_0", "MXFP4_MOE", "BF16", "F16", "F32", "COPY",
+    "Q8_0",
+    "Q6_K",
+    "Q5_K_M",
+    "Q5_K_S",
+    "Q5_1",
+    "Q5_0",
+    "Q4_K_M",
+    "Q4_K_S",
+    "Q4_1",
+    "Q4_0",
+    "Q3_K_L",
+    "Q3_K_M",
+    "Q3_K_S",
+    "Q2_K",
+    "Q2_K_S",
+    "IQ4_XS",
+    "IQ4_NL",
+    "IQ3_M",
+    "IQ3_S",
+    "IQ3_XS",
+    "IQ3_XXS",
+    "IQ2_M",
+    "IQ2_S",
+    "IQ2_XS",
+    "IQ2_XXS",
+    "IQ1_M",
+    "IQ1_S",
+    "TQ2_0",
+    "TQ1_0",
+    "Q1_0",
+    "Q2_0",
+    "MXFP4_MOE",
+    "BF16",
+    "F16",
+    "F32",
+    "COPY",
 ];
 
 const REQUIRED_MODULES: &str = "import gguf, transformers, sentencepiece";
@@ -129,7 +161,9 @@ pub fn gpu_build_missing(dir: &Path) -> bool {
     let Ok(cache) = std::fs::read(dir.join("build/CMakeCache.txt")) else {
         return false;
     };
-    if String::from_utf8_lossy(&cache).contains("GGML_CUDA:BOOL=ON") || read_marker(dir).iter().any(|m| m == CUDA_FAILED) {
+    if String::from_utf8_lossy(&cache).contains("GGML_CUDA:BOOL=ON")
+        || read_marker(dir).iter().any(|m| m == CUDA_FAILED)
+    {
         return false;
     }
     nvidia_gpu_present() && (cuda_toolkit() || cfg!(windows))
@@ -166,9 +200,7 @@ pub fn venv_transformers_version(dir: &Path) -> Option<String> {
 
 /// True when `version` is below 5.0.0 or unreadable.
 pub fn transformers_too_old(version: Option<&str>) -> bool {
-    version
-        .and_then(|v| v.trim().split('.').next()?.parse::<u32>().ok())
-        .is_none_or(|major| major < 5)
+    version.and_then(|v| v.trim().split('.').next()?.parse::<u32>().ok()).is_none_or(|major| major < 5)
 }
 
 /// The last "Final estimate: PPL = X" of llama-perplexity's output.
@@ -291,7 +323,13 @@ pub fn build_tools(dir: &Path, prefer: BuildPreference, ctx: &mut Ctx) -> StepRe
     result
 }
 
-fn obtain_binaries(dir: &Path, prefer: BuildPreference, was_prebuilt: bool, cuda_failed: &mut bool, ctx: &mut Ctx) -> StepResult {
+fn obtain_binaries(
+    dir: &Path,
+    prefer: BuildPreference,
+    was_prebuilt: bool,
+    cuda_failed: &mut bool,
+    ctx: &mut Ctx,
+) -> StepResult {
     let windows = cfg!(windows);
     let gpu = nvidia_gpu_present();
     let cuda = gpu && cuda_toolkit();
@@ -343,7 +381,19 @@ fn build_from_source(dir: &Path, cuda: bool, ctx: &mut Ctx) -> StepResult {
     ctx.run(argv, Some(dir)).inspect_err(|c| {
         ctx.say(format!("\n❌ cmake configure failed (exit {c}). Needs cmake and a C/C++ compiler installed (Visual Studio Build Tools on Windows, build-essential on Linux, Xcode command line tools on Mac).\n"))
     })?;
-    let argv = ["cmake", "--build", &build, "--config", "Release", "-j", &jobs, "--target", "llama-quantize", "--target", "llama-imatrix"];
+    let argv = [
+        "cmake",
+        "--build",
+        &build,
+        "--config",
+        "Release",
+        "-j",
+        &jobs,
+        "--target",
+        "llama-quantize",
+        "--target",
+        "llama-imatrix",
+    ];
     ctx.run(argv.map(String::from).to_vec(), Some(dir))
         .inspect_err(|c| ctx.say(format!("\n❌ Build failed (exit {c}).\n")))?;
     ctx.say("\n✅ llama-quantize and llama-imatrix built.\n");
@@ -422,10 +472,7 @@ fn download_prebuilt(dir: &Path, ctx: &mut Ctx) -> StepResult {
     let use_cuda = nvidia_gpu_present();
     let tag = git(dir, &["describe", "--tags", "--always"]);
     let has_assets = |r: &Value| choose_prebuilt_assets(&asset_names(r), use_cuda).is_some();
-    let mut release = tag
-        .as_ref()
-        .and_then(|t| get_json(&format!("{RELEASES_API}/tags/{t}")).ok())
-        .filter(has_assets);
+    let mut release = tag.as_ref().and_then(|t| get_json(&format!("{RELEASES_API}/tags/{t}")).ok()).filter(has_assets);
     if release.is_some() {
         ctx.say(format!("Found GitHub release {} matching this clone.\n", tag.as_deref().unwrap_or("?")));
     } else {
@@ -555,7 +602,8 @@ pub fn generate_imatrix(
         return ctx.fail(format!("Calibration file not found: {calibration}"));
     }
     prepare_output(output);
-    let mut argv = vec![path_str(&binary), "-m".into(), model_gguf.into(), "-f".into(), calibration, "-o".into(), output.into()];
+    let mut argv =
+        vec![path_str(&binary), "-m".into(), model_gguf.into(), "-f".into(), calibration, "-o".into(), output.into()];
     if let Some(n) = chunks.filter(|n| *n > 0) {
         argv.extend(["--chunks".into(), n.to_string()]);
     }
@@ -589,7 +637,8 @@ pub fn quantize_to_target(
     };
     let imatrix = imatrix.trim();
     if imatrix.is_empty() || !Path::new(imatrix).is_file() {
-        return ctx.fail("Target size needs an importance matrix (step 4) - llama-quantize refuses to run without one.");
+        return ctx
+            .fail("Target size needs an importance matrix (step 4) - llama-quantize refuses to run without one.");
     }
     if !help_mentions(&binary, "--target-bpw") {
         return ctx.fail("This llama-quantize has no --target-size/--target-bpw (added November 2026). Update llama.cpp in the Setup section.");

@@ -126,10 +126,7 @@ pub fn validate(o: &ConvertOptions) -> Result<(), String> {
             return Err("ConvRot requires row-wise scaling (--scaling_mode row).".into());
         }
         if !CONVROT_VALID_GROUP_SIZES.contains(&o.convrot_group_size) {
-            return Err(format!(
-                "ConvRot group size must be a power of 4 ({sizes}); got {}.",
-                o.convrot_group_size
-            ));
+            return Err(format!("ConvRot group size must be a power of 4 ({sizes}); got {}.", o.convrot_group_size));
         }
     }
     if !["tensor", "row", "block", "block3d", "block2d"].contains(&o.scaling_mode.as_str()) {

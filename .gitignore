@@ -4,3 +4,10 @@
 /llama.cpp/
 ui_settings.json
 run_history.json
+/.venv/
+/downloads/
+/converted/
+/merged/
+/image_models/
+/imatrix_downloads/
+/llm_models/

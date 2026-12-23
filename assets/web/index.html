@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quant Convert GUI</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+<h1>Quant Convert GUI</h1>
+<p class="muted">Turn a <code>.safetensors</code> model into <b>FP8</b>, <b>INT8</b>, <b>INT8 ConvRot</b>, <b>NVFP4</b>, <b>INT4 ConvRot</b> or <b>GGUF</b>.
+<a href="https://github.com/silveroxides/convert_to_quant">convert_to_quant</a> (<code>ctq</code>) makes the FP8 / INT8 / NVFP4 files; INT4, W3A8–W5A8 and GGUF are converted by this app itself. Text LLMs have their own tab, built around llama.cpp.</p>
+
+<div class="row" id="global">
+  <label class="check"><input type="checkbox" name="card_enable" id="card_enable">
+    <span>Write a Hugging Face model card next to each finished output
+    <small>Saved as &lt;output name&gt;.README.md. Facts only: format, settings, converter summary, size.</small></span></label>
+  <label>Original model on Hugging Face (optional)<input type="text" name="card_base" placeholder="owner/model-name">
+    <small>Fills base_model and the license link in the card.</small></label>
+</div>
+
+<nav>
+  <button data-tab="convert" class="active">Convert</button>
+  <button data-tab="env">Environment</button>
+  <button data-tab="llm">LLM → GGUF</button>
+  <button data-tab="image">Image → GGUF</button>
+  <button data-tab="history">History</button>
+  <button data-tab="inspector">Inspector</button>
+  <button data-tab="editor">Editor</button>
+  <button data-tab="tools">Tools</button>
+  <button data-tab="about">About</button>
+</nav>
+
+<!-- ============================ Convert ============================ -->
+<section class="tab active" id="tab-convert">
+<div class="columns">
+<div>
+  <h3>1. Choose your model</h3>
+  <div class="row">
+    <label class="radio"><input type="radio" name="source" value="local"> Local file path</label>
+    <label class="radio"><input type="radio" name="source" value="hf" checked> Hugging Face URL</label>
+  </div>
+  <div id="source_local" class="hidden">
+    <div class="row">
+      <label>Found in downloads/<select id="local_models"></select></label>
+      <button id="refresh_lists">Refresh</button>
+    </div>
+    <label>Local .safetensors path<input type="text" name="input_local" placeholder="/path/to/model.safetensors - or a shard, its .index.json, or a folder of shards"></label>
+  </div>
+  <div id="source_hf">
+    <label>Hugging Face file URL<input type="text" name="input_hf_url" placeholder="https://huggingface.co/owner/repo/blob/main/model.safetensors"></label>
+    <label>HF access token (only for gated/private repos)<input type="password" name="hf_token" autocomplete="off"></label>
+    <div class="row"><button data-run="hf-download" data-panel="download">Download</button>
+      <button data-control="stop" data-panel="download" class="small">Stop download</button></div>
+    <input type="hidden" name="input_hf_local">
+    <div data-panel="download"><div class="bar"></div><div class="log short hidden"></div></div>
+  </div>
+  <div id="resolved_hint"></div>
+  <label>Batch queue (optional) — extra model paths, one per line<textarea name="batch_paths" rows="3" placeholder="/path/to/model-a.safetensors"></textarea>
+    <small>With "Convert all (batch)": every listed model is converted with these settings, one after another, with automatic output names.</small></label>
+
+  <h3>2. What GPU will run this model?</h3>
+  <label>Target GPU<select id="gpu"></select><small>Only picks a sensible default format and explains what your card accelerates.</small></label>
+  <div id="gpu_note"></div>
+  <button id="use_recommended">Use recommended format for this GPU</button>
+
+  <h3>3. Choose an output format</h3>
+  <div id="formats"></div>
+  <small>★ = quality, measured against each other. Size is for the layers it quantizes, compared with BF16.</small>
+  <p id="fmt_help" class="box"></p>
+  <details><summary>Compare quality and size of all formats</summary><div id="comparison" class="scroll"></div></details>
+
+  <div class="box fmt-only" data-fmt="int4_convrot">
+    <label>INT4 layers (regex)<input type="text" name="int4_layers_regex" placeholder="attn\.wq|mlp\.gate">
+      <small>Matches source tensor names. Leave empty to convert nothing to INT4.</small></label>
+    <small>Templates for Flux/Krea-style blocks — check a previous log for your model's real layer names first.</small>
+    <div class="row">
+      <button class="small" data-set="int4_layers_regex" data-value="attn\.(wq|wk|wv|wo)\.weight">Attention only</button>
+      <button class="small" data-set="int4_layers_regex" data-value="mlp\.(gate|up|down)\.weight">MLP only</button>
+      <button class="small" data-set="int4_layers_regex" data-value="attn\.(wq|wk|wv|wo)\.weight|mlp\.(gate|up|down)\.weight">Attention + MLP</button>
+      <button class="small" data-set="int4_layers_regex" data-value=".*">Everything quantizable</button>
+      <button class="small" data-set="int4_layers_regex" data-value="">Clear</button>
+    </div>
+    <label class="check"><input type="checkbox" name="int4_fallback_int8" checked><span>INT8 tensorwise fallback for other quantizable layers (recommended)</span></label>
+  </div>
+
+  <div class="box fmt-only" data-fmt="gguf">
+    <label>GGUF quant type<select name="gguf_quant_type" data-options="gguf_types" data-default="Q8_0"></select>
+      <small>Q8_0 is the best and largest legacy type; K-quants pack more quality per byte but encode more slowly. F16/BF16 skip quantization.</small></label>
+    <small>Supported architectures: <span id="arches"></span>. Anything else is refused.</small>
+  </div>
+
+  <div class="box fmt-only" data-fmt="int8_convrot">
+    <label>ConvRot group size<select name="convrot_group_size"><option>4</option><option>16</option><option>64</option><option selected>256</option><option>1024</option></select>
+      <small>Must divide the layer width; 256 is ctq's default.</small></label>
+    <label class="check"><input type="checkbox" name="dynamic_convrot"><span>Dynamic group size (ctq picks the largest compatible size per layer)</span></label>
+  </div>
+
+  <div class="box fmt-only" data-fmt="int8_plain fp8">
+    <div class="row">
+      <label>Scaling mode<select name="scaling_mode"><option>row</option><option>block</option><option>tensor</option></select></label>
+      <label>Block size (block scaling only)<input type="number" name="block_size" value="128"></label>
+    </div>
+  </div>
+
+  <h3>4. Quality vs. speed</h3>
+  <label class="radio"><input type="radio" name="quality_mode" value="simple" checked> Simple — direct rounding, fast, matches *-simple files</label>
+  <label class="radio"><input type="radio" name="quality_mode" value="learned"> Learned / AdaRound — slower, best quality, needs GPU + calibration (ctq formats)</label>
+
+  <details><summary>Model preset (layer exclusions)</summary>
+    <label>Model-specific preset<select name="preset" id="preset"></select>
+      <small>Keeps sensitive layers (norms, embeddings, modulation) at full precision.</small></label>
+    <label>Video &amp; audio model family<select id="family"></select></label>
+    <div id="family_note"></div>
+    <div id="krea2_sizes" class="hidden">
+      <p><b>Krea2 size profile</b> — trades quality for a smaller file. Check Estimate output size after picking one.</p>
+      <div class="row">
+        <button data-krea="balanced">Balanced (recommended) — largest</button>
+        <button data-krea="compact">Compact — sensitive layers → plain INT8</button>
+        <button data-krea="smallest">Smallest — no exclusions</button>
+      </div>
+    </div>
+  </details>
+
+  <details><summary>Advanced options</summary>
+    <label class="check"><input type="checkbox" name="comfy_quant" checked><span>ComfyUI-compatible layout (--comfy_quant)</span></label>
+    <label class="check"><input type="checkbox" name="save_metadata" checked><span>Save quantization metadata<small>Most loaders need this to know a layer is quantized.</small></span></label>
+    <label class="check"><input type="checkbox" name="low_memory" checked><span>Low memory mode<small>Streams tensors one at a time; same output.</small></span></label>
+    <label>Exclude layers (regex)<input type="text" name="exclude_layers" placeholder="(final_layer|txt_attn.proj)">
+      <small>Layers matching this stay at their original precision.</small></label>
+    <div class="row">
+      <button class="small" data-set="exclude_layers" data-value="(norm|embed)">Norms &amp; embeddings</button>
+      <button class="small" data-set="exclude_layers" data-value="(modulat|\.gate\b)">Modulation &amp; gating</button>
+      <button class="small" data-set="exclude_layers" data-value="(final_layer|proj_out|last)">Final output layer</button>
+      <button class="small" id="dit_template">Timestep, modulation &amp; in/out projections</button>
+      <button class="small" data-set="exclude_layers" data-value="">Clear</button>
+    </div>
+    <p><b>Mixed precision</b> — give the layers matching a regex a different format (ctq formats).</p>
+    <label>Custom layers (regex)<input type="text" name="custom_layers" placeholder="attn\.(wq|wo|gate)|mlp\.(gate|up|down)"></label>
+    <div class="row">
+      <button class="small" id="potatoforge">PotatoForge-style (wk/wv → plain INT8)</button>
+      <button class="small" id="custom_clear">Clear</button>
+    </div>
+    <div class="row">
+      <label>Custom layer type<select name="custom_type"><option>none</option><option>fp8</option><option>int8</option><option>mxfp8</option><option>nvfp4</option></select></label>
+      <label>Custom scaling mode<select name="custom_scaling_mode"><option>none</option><option>tensor</option><option>row</option><option>block</option></select></label>
+      <label>Custom ConvRot group size<select name="custom_convrot_group_size"><option>4</option><option>16</option><option>64</option><option selected>256</option><option>1024</option></select></label>
+    </div>
+    <label class="check"><input type="checkbox" name="custom_convrot"><span>ConvRot on custom layers (INT8 only)</span></label>
+    <label class="check"><input type="checkbox" name="custom_simple" checked><span>Simple quant for custom layers</span></label>
+    <div class="row">
+      <label>Fallback type (for excluded layers)<select name="fallback"><option>none</option><option>fp8</option><option>int8</option><option>mxfp8</option><option>nvfp4</option></select></label>
+      <label class="check"><input type="checkbox" name="fallback_simple"><span>Simple quant for fallback layers</span></label>
+    </div>
+    <div class="row">
+      <label>Device override<input type="text" name="device" placeholder="cuda / cuda:0 / cpu"><small>ctq formats only; INT4 and GGUF run on the CPU.</small></label>
+      <label>Output dtype<select name="output_dtype"><option>bfloat16</option><option>float16</option></select></label>
+      <label>Log verbosity<select name="verbose"><option>MINIMAL</option><option selected>NORMAL</option><option>VERBOSE</option><option>DEBUG</option></select></label>
+    </div>
+    <p><b>Learned/AdaRound settings</b></p>
+    <div class="row">
+      <label>Calibration samples<input type="number" name="calib_samples" value="3072"></label>
+      <label>Optimizer<select name="optimizer"><option>prodigy</option><option>adamw</option><option>radam</option><option>original</option></select></label>
+      <label>Iterations per tensor<input type="number" name="num_iter" value="4000"></label>
+      <label>Manual seed (-1 = random)<input type="number" name="manual_seed" value="-1"></label>
+    </div>
+    <p><b>GPU speed</b> (opt-in, Learned mode only)</p>
+    <label class="check"><input type="checkbox" name="fast_math"><span>Fast math (TF32 + bf16)</span></label>
+    <label class="check"><input type="checkbox" name="compile_loop"><span>Compile optimizer loop (triton)</span></label>
+    <div class="row">
+      <label>Loss sync every K iters<select name="loss_sync_batch"><option>1</option><option>4</option><option>8</option><option>16</option></select></label>
+      <label>Snapshot every N improvements<select name="snapshot_interval"><option>1</option><option>4</option><option>8</option><option>16</option></select></label>
+    </div>
+    <p id="perf_notice" class="hidden">⚠️ The ctq this app would launch doesn't support the GPU speed flags. Update it with <code>pip install --upgrade git+https://github.com/8bit-boom/convert_to_quant@main</code></p>
+    <label>Python executable running ctq (optional)<input type="text" name="python_exe" placeholder="leave blank to use .venv / PATH"></label>
+  </details>
+
+  <h3>5. Output</h3>
+  <label class="check"><input type="checkbox" name="auto_output" checked><span>Auto-generate output filename (recommended)</span></label>
+  <label>Output filename<input type="text" name="output_name" placeholder="auto" disabled></label>
+  <label>Command ctq will run<textarea id="command_preview" rows="2" readonly></textarea></label>
+  <button id="estimate">Estimate output size</button>
+  <div id="estimate_out"></div>
+  <div class="row">
+    <button class="primary" data-run="convert" data-panel="convert">Convert</button>
+    <button data-run="batch" data-panel="convert">Convert all (batch)</button>
+  </div>
+  <label class="check"><input type="checkbox" name="save_progress" checked><span>Save resumable progress (Stop &amp; resume later)</span></label>
+  <div class="row">
+    <button data-control="pause" data-panel="convert">⏸ Pause / ▶ Resume</button>
+    <button data-control="stop" data-panel="convert">⏹ Stop &amp; save progress</button>
+  </div>
+  <h3>Resume a saved run</h3>
+  <p class="muted">Stopped or interrupted conversions with saved progress show up here, even after restarting the app.</p>
+  <label>Saved checkpoints<select name="checkpoint_id" id="checkpoints"></select></label>
+  <div class="row">
+    <button class="primary" data-run="resume" data-panel="convert">Resume from checkpoint</button>
+    <button id="delete_checkpoint">Delete selected</button>
+  </div>
+</div>
+<div class="sticky" data-panel="convert">
+  <div class="bar"></div>
+  <b>Live conversion log</b>
+  <div class="log"></div>
+  <div class="result"></div>
+  <p class="status muted"></p>
+</div>
+</div>
+</section>
+
+<!-- ============================ Environment ============================ -->
+<section class="tab" id="tab-env">
+  <p>FP8/INT8/NVFP4 conversion runs on your machine through <code>ctq</code>. This checks whether it (and PyTorch/CUDA) are installed and what hardware is available. INT4, W3A8–W5A8 and GGUF need none of it.</p>
+  <div id="env_report">Checking…</div>
+  <button id="env_refresh">Re-check environment</button>
+  <p><b>Install ctq</b> (the 8bit-boom build has native stop/resume; plain PyPI <code>convert-to-quant</code> works too but resumes restart from scratch):</p>
+  <pre><code>pip install git+https://github.com/8bit-boom/convert_to_quant@main
+# then install PyTorch for your GPU, e.g.
+pip install torch --index-url https://download.pytorch.org/whl/cu128
+pip install -U triton   # optional, speeds up INT8 kernels</code></pre>
+</section>
+
+<!-- ============================ LLM ============================ -->
+<section class="tab" id="tab-llm">
+<div class="columns">
+<div>
+  <p>Converts <b>text LLMs</b> (Gemma, Llama, Qwen, …) to GGUF using its own clone of <a href="https://github.com/ggerganov/llama.cpp">llama.cpp</a>, with a separate Python environment for its converter.</p>
+  <h3>1. Setup (one-time)</h3>
+  <div id="llm_status"></div>
+  <div class="row">
+    <button data-run="llm-setup" data-panel="setup" data-extra='{"step":"clone"}'>Clone / update llama.cpp</button>
+    <button data-run="llm-setup" data-panel="setup" data-extra='{"step":"venv"}'>Install Python deps</button>
+    <button data-run="llm-setup" data-panel="setup" data-extra='{"step":"build"}'>Get llama-quantize + llama-imatrix</button>
+    <button id="llm_status_refresh">Re-check status</button>
+    <button data-control="stop" data-panel="setup">Stop setup</button>
+  </div>
+  <div data-panel="setup"><div class="log short hidden"></div></div>
+
+  <h3>2. Get a model</h3>
+  <div class="row">
+    <label class="radio"><input type="radio" name="llm_source" value="hf" checked> Hugging Face repo</label>
+    <label class="radio"><input type="radio" name="llm_source" value="local"> Local directory</label>
+  </div>
+  <div class="row" id="llm_hf">
+    <label>Hugging Face repo ID<input type="text" name="llm_repo_id" placeholder="google/gemma-3-4b-it"></label>
+    <label>HF access token (gated repos only)<input type="password" name="llm_hf_token" autocomplete="off"></label>
+  </div>
+  <label id="llm_local" class="hidden">Local model directory<input type="text" name="llm_local_dir" placeholder="/path/to/model/folder"></label>
+  <button data-run="llm-download" data-panel="llm">Download / use model</button>
+  <label>Model directory<input type="text" name="llm_model_dir"></label>
+  <label>Downloaded models<select id="llm_models"></select></label>
+
+  <h3>3. Convert to GGUF</h3>
+  <div class="row">
+    <label>Output type<select name="llm_outtype" data-options="outtypes" data-default="auto"></select></label>
+    <label>Output filename (optional)<input type="text" name="llm_convert_output_name" placeholder="auto"></label>
+  </div>
+  <small>For K-quants (Q4_K_M etc.), convert to f16/bf16 first, then quantize below.</small>
+  <button class="primary" data-run="llm-convert" data-panel="llm">Convert to GGUF</button>
+
+  <h3>4. Importance matrix (optional)</h3>
+  <p class="muted">Runs calibration text through the full-precision model to record which weights matter, the mechanism behind "imatrix" quants.</p>
+  <div class="row">
+    <label class="radio"><input type="radio" name="llm_calib_mode" value="auto" checked> Auto (bundled generic calibration)</label>
+    <label class="radio"><input type="radio" name="llm_calib_mode" value="custom"> Custom calibration file</label>
+  </div>
+  <label id="calib_file" class="hidden">Custom calibration text file<input type="text" name="llm_imatrix_calibration" placeholder="/path/to/calibration.txt"></label>
+  <div class="row">
+    <label>Model GGUF (F16/BF16)<input type="text" name="llm_imatrix_model" placeholder="newest GGUF in converted/"></label>
+    <label>Output filename (optional)<input type="text" name="llm_imatrix_output_name" placeholder="auto"></label>
+  </div>
+  <label class="check"><input type="checkbox" name="llm_imatrix_probe"><span>Also probe each tensor's effect (--dkl-probe)<small>Slower. Lets "Target a size" score tensors by measurement.</small></span></label>
+  <button data-run="imatrix" data-panel="llm">Generate importance matrix</button>
+
+  <h3>5. Quantize</h3>
+  <div class="row">
+    <label>Input GGUF<input type="text" name="llm_quantize_input" placeholder="newest GGUF in converted/"></label>
+    <label>Quant type<select name="llm_quant_type" data-options="quant_types" data-default="Q4_K_M"></select></label>
+  </div>
+  <label>Importance matrix (optional)<input type="text" name="llm_quantize_imatrix" placeholder="from step 4, or any imatrix.gguf path"></label>
+  <label>Per-layer type overrides (optional)<input type="text" name="llm_quantize_tensor_types" placeholder="tensor-type file with lines like blk.0.attn_k.weight=Q8_0"></label>
+  <label>Output filename (optional)<input type="text" name="llm_quantize_output_name" placeholder="auto"></label>
+
+  <details><summary>Mixed recipes + fit to a size (our own presets, experimental)</summary>
+    <p class="muted">A base type plus ordered <code>--tensor-type</code> rules: embeddings, output, attention k/v/output, ffn_down and the first/last layers get more bits. <b>These are our own recipes, not Unsloth's UD quants.</b></p>
+    <label>Recipe<select name="llm_mixed_recipe" id="recipes"></select></label>
+    <label>Target size in GB (preview and fit recipe)<input type="number" name="llm_mixed_target" value="0" min="0" step="0.1"></label>
+    <div class="row"><button data-show="mixed-preview" data-out="mixed_preview">Preview sizes</button>
+      <button class="primary" data-run="mixed" data-panel="llm">Quantize with recipe</button></div>
+    <div id="mixed_preview" class="scroll"></div>
+  </details>
+  <details><summary>Target a size (llama.cpp picks the types)</summary>
+    <p class="muted">llama.cpp's own <code>--target-size</code> / <code>--target-bpw</code>. Needs an importance matrix and a recent llama.cpp.</p>
+    <div class="row">
+      <label>Target in<select name="llm_target_unit"><option value="gib">GiB (file size)</option><option value="bpw">bits per weight</option></select></label>
+      <label>Target<input type="number" name="llm_target_value" value="0" min="0" step="0.1"></label>
+    </div>
+    <button class="primary" data-run="target" data-panel="llm">Quantize to target</button>
+  </details>
+  <details><summary>Merge importance matrices / use Unsloth's published matrix</summary>
+    <p class="muted">Statistics are added, so more text weighs more. Unsloth publishes a matrix for many base models.</p>
+    <label>Matrix files (one path per line)<textarea name="llm_merge_paths" rows="3"></textarea></label>
+    <label>Base model id (for the published matrix)<input type="text" name="llm_merge_base" placeholder="google/gemma-3-4b-it"></label>
+    <label class="check"><input type="checkbox" name="llm_merge_published"><span>Also include Unsloth's published matrix</span></label>
+    <label>Output filename (optional)<input type="text" name="llm_merge_name" placeholder="imatrix-merged.gguf"></label>
+    <div class="row"><button data-show="published-lookup" data-out="merge_info">Look up published matrix</button>
+      <button data-run="merge" data-panel="llm">Merge</button></div>
+    <div id="merge_info"></div>
+  </details>
+
+  <label>Target size for the sweep<select name="llm_target_bpw" data-options="bpw_families" data-default="~3 bpw"></select></label>
+  <div class="row">
+    <button data-run="quantize" data-panel="llm">Quantize</button>
+    <button data-run="find-best" data-panel="llm">Find best quant (sweep)</button>
+    <button class="primary" data-run="auto" data-panel="llm">Auto (sweep → tune → validate)</button>
+  </div>
+  <p class="muted"><b>Find best</b> measures size, time and reconstruction error of each candidate (weight error, not perplexity). <b>Auto</b> also tunes the winner per tensor and validates it; it needs a held-out text (below).</p>
+
+  <h3>6. Smart per-tensor tuning</h3>
+  <p class="muted">Ranks every tensor's sensitivity using your imatrix, assigns types under a size budget, and quantizes with a <code>--tensor-type-file</code>.</p>
+  <div class="row">
+    <label>Model GGUF (F16/BF16)<input type="text" name="llm_smart_model" placeholder="newest model GGUF"></label>
+    <label>Importance matrix<input type="text" name="llm_smart_imatrix" placeholder="newest imatrix"></label>
+  </div>
+  <div class="row">
+    <label>Assignment mode<select name="llm_smart_mode"><option value="k">K-ladder (rank-mapped)</option><option value="legacy">Legacy (exact-scored)</option></select></label>
+    <label>Target size<select name="llm_smart_target" id="smart_target"></select></label>
+    <label>Size budget (GB, with Custom)<input type="text" name="llm_smart_budget" value="13.5"></label>
+    <label>Output filename (optional)<input type="text" name="llm_smart_output" placeholder="auto"></label>
+  </div>
+  <div class="row">
+    <button class="primary" data-run="smart-tune" data-panel="llm">Tune + quantize</button>
+    <button data-run="tune-winner" data-panel="llm">Tune winner</button>
+  </div>
+  <h3>Validation — perplexity comparison</h3>
+  <div class="row">
+    <label>Tuned GGUF<input type="text" name="llm_val_tuned" placeholder="newest *smart*.gguf"></label>
+    <label>Reference GGUF<input type="text" name="llm_val_ref" placeholder="newest F16/BF16 GGUF"></label>
+  </div>
+  <div class="row">
+    <label>Baseline quant<select name="llm_val_baseline" data-options="quant_types" data-default="Q4_K_M"></select></label>
+    <label>GPU layers<input type="text" name="llm_val_ngl" value="99"><small>0 = CPU</small></label>
+    <label>Held-out text file<input type="text" name="llm_val_text" placeholder="a .txt the calibration didn't use"></label>
+  </div>
+  <button data-run="validate" data-panel="llm">Compare perplexity</button>
+</div>
+<div class="sticky" data-panel="llm">
+  <div class="bar"></div>
+  <b>Log</b>
+  <div class="log"></div>
+  <div class="result"></div>
+  <div class="row">
+    <button data-control="pause" data-panel="llm">⏸ Pause / ▶ Resume</button>
+    <button data-control="stop" data-panel="llm">⏹ Stop</button>
+  </div>
+  <p class="status muted"></p>
+</div>
+</div>
+</section>
+
+<!-- ============================ Image ============================ -->
+<section class="tab" id="tab-image">
+  <p>Converts <b>Krea 2 (Raw / Turbo)</b>, the 12.9B text-to-image DiT, into GGUF for ComfyUI. The GGUF holds only the DiT (<code>arch = krea2</code>, ComfyUI tensor names); the text encoder and VAE stay separate safetensors.</p>
+  <label>Source: local file path<input type="text" name="img_src_path" placeholder="/path/to/krea2_turbo_bf16.safetensors"></label>
+  <div class="row">
+    <label>Quant for big BF16 linears<select name="img_quant" data-options="image_quants" data-default="q8_0"></select></label>
+    <label>Output name<input type="text" name="img_dst_name" value="krea2_turbo_q8_0.gguf"></label>
+    <button class="primary" data-run="image-convert" data-panel="image">Convert</button>
+  </div>
+  <label>Mixed K-quant plan file (optional)<input type="text" name="img_plan_path" placeholder="made by Analyze below, or empty for one uniform type"></label>
+  <details><summary>Find a better mixed K-quant plan (analyze the weights)</summary>
+    <p class="muted">Measures the real quantization error of every big linear at Q2_K…Q8_0 on a sample of rows, then gives each tensor the type that lowers total error most for the size you pick. It never runs the model, so it optimizes weight-space error only — compare renders before trusting it.</p>
+    <div class="row">
+      <label>Same size as a uniform…<select name="img_plan_like"><option>q4_k_m</option><option>q3_k_m</option><option>q5_k_m</option><option>q6_k</option><option>q2_k</option></select></label>
+      <label>…or a target size in GB (0 = left box)<input type="number" name="img_plan_gb" value="0" min="0" step="0.1"></label>
+      <label>Rows sampled per tensor<input type="number" name="img_plan_rows" value="128" min="8"></label>
+      <button data-run="image-analyze" data-panel="image">Analyze and write plan</button>
+    </div>
+  </details>
+  <div data-panel="image"><div class="bar"></div><div class="log short"></div><div class="result"></div>
+    <button class="small" data-control="stop" data-panel="image">⏹ Stop</button><p class="status muted"></p></div>
+  <h3>Downloads (Comfy-Org/Krea-2 on Hugging Face)</h3>
+  <div class="row">
+    <button data-run="image-download" data-panel="imgdl" data-extra='{"which":"turbo"}'>Turbo BF16 source (26 GB)</button>
+    <button data-run="image-download" data-panel="imgdl" data-extra='{"which":"raw"}'>Raw BF16 source (26 GB)</button>
+    <button data-run="image-download" data-panel="imgdl" data-extra='{"which":"text_encoder"}'>Text encoder (Qwen3-VL fp8)</button>
+    <button data-run="image-download" data-panel="imgdl" data-extra='{"which":"vae"}'>VAE (Qwen-Image)</button>
+    <button data-control="stop" data-panel="imgdl">⏹ Stop</button>
+  </div>
+  <div data-panel="imgdl"><div class="bar"></div><div class="log short hidden"></div></div>
+  <p class="muted">Files land in <code>image_models/</code>. You only need one of the two 26 GB sources (Turbo = 8-step generation; Raw = higher quality, more steps).</p>
+  <h3>ComfyUI recipe</h3>
+  <p>Requires ComfyUI ≥ v0.25 plus a krea2-patched ComfyUI-GGUF fork (RealRebelAI/ComfyUI-GGUF_KREA-2 or molbal's fork; stock city96 rejects the arch).</p>
+  <ol><li>Copy the GGUF into <code>models/diffusion_models/</code></li><li><b>Unet Loader (GGUF)</b> ← the converted GGUF</li><li><b>CLIPLoader</b> ← <code>qwen3vl_4b_fp8_scaled.safetensors</code>, type <code>krea2</code></li><li><b>VAELoader</b> ← <code>qwen_image_vae.safetensors</code></li><li>Turbo: 8 steps, CFG 1.0, euler/simple, shift 1.15 · Raw: 20–52 steps, CFG 3–7</li></ol>
+</section>
+
+<!-- ============================ History ============================ -->
+<section class="tab" id="tab-history">
+  <p>Every finished ctq conversion, newest first, with output size, wall time, optimizer-loop time and a speed verdict against the previous run of the same conversion.</p>
+  <button id="history_refresh">Refresh</button>
+  <div id="history_table" class="scroll"></div>
+</section>
+
+<!-- ============================ Inspector ============================ -->
+<section class="tab" id="tab-inspector">
+  <p>Read-only look inside any GGUF: architecture, type histogram, bits-per-weight, biggest tensors, metadata. Nothing is loaded or executed.</p>
+  <label>Local file path<input type="text" name="inspect_path" placeholder="/path/to/model.gguf"></label>
+  <button class="primary" data-show="inspect" data-out="inspect_out">Inspect</button>
+  <div id="inspect_out" class="scroll">Enter a path and press <b>Inspect</b>.</div>
+</section>
+
+<!-- ============================ Editor ============================ -->
+<section class="tab" id="tab-editor">
+  <p>Edit a GGUF's <b>metadata</b> and save a new file. Tensor data is copied byte for byte and streams through disk.</p>
+  <label>Local file path<input type="text" name="edit_path" placeholder="/path/to/model.gguf"></label>
+  <button class="primary" id="edit_load">Load</button>
+  <div id="edit_summary"></div>
+  <div id="edit_table" class="scroll"></div>
+  <div class="row">
+    <label>New key (optional)<input type="text" name="edit_new_key" placeholder="general.quantized_by"></label>
+    <label>New key type<select name="edit_new_type" data-options="value_types" data-default="STRING"></select></label>
+    <label>New key value<input type="text" name="edit_new_val"></label>
+  </div>
+  <label>Output filename<input type="text" name="edit_out_name" placeholder="model-edited.gguf (lands in converted/)"></label>
+  <button class="primary" id="edit_save">Save edited GGUF</button>
+  <div data-panel="editor"><div class="log short"></div><div class="result"></div></div>
+</section>
+
+<!-- ============================ Tools ============================ -->
+<section class="tab" id="tab-tools">
+  <h3>Compare GGUFs (inference-free quality report)</h3>
+  <label>Reference GGUF (F16/BF16/F32)<input type="text" name="cmp_ref"></label>
+  <label>Candidate GGUF(s), one path per line<textarea name="cmp_cands" rows="3"></textarea></label>
+  <div class="row">
+    <label>Importance matrix (optional)<input type="text" name="cmp_imatrix"></label>
+    <label>Sample rows per tensor (0 = all)<input type="number" name="cmp_rows" value="48" min="0"></label>
+    <button class="primary" data-run="compare" data-panel="compare">Compare</button>
+  </div>
+  <div data-panel="compare"><div class="log short"></div></div>
+  <h3>Ollama Modelfile</h3>
+  <div class="row">
+    <label>GGUF path<input type="text" name="oll_gguf"></label>
+    <label>Model name (optional)<input type="text" name="oll_name" placeholder="my-model"></label>
+    <label>num_ctx<input type="number" name="oll_ctx" value="32768"></label>
+    <button class="primary" data-run="modelfile" data-panel="modelfile">Generate Modelfile</button>
+  </div>
+  <div data-panel="modelfile"><div class="log short"></div><div class="result"></div></div>
+</section>
+
+<!-- ============================ About ============================ -->
+<section class="tab" id="tab-about">
+  <h3>What these formats mean</h3>
+  <ul>
+    <li><b>FP8 (E4M3)</b> — 8-bit float, halves VRAM vs. bf16, needs Ada/Hopper+.</li>
+    <li><b>INT8</b> — 8-bit integer with a per-row/block/tensor scale. With a preset keeping sensitive layers in BF16 this is the "mixed precision INT8" style.</li>
+    <li><b>INT8 ConvRot</b> — INT8 plus a group-wise Hadamard rotation that spreads out outliers; the recipe behind the <code>*-int8-convrot*</code> Kroma-Quant files.</li>
+    <li><b>NVFP4 / MXFP8</b> — Blackwell GPUs only.</li>
+    <li><b>INT4 ConvRot</b> — packed signed INT4 with ConvRot. <b>ctq</b> converts every eligible layer; <b>pick layers</b> takes your regex.</li>
+    <li><b>W6A8 / W5A8 / W4A8 / W3A8</b> — fewer weight bits run through INT8 math.</li>
+    <li><b>GGUF</b> — llama.cpp's container, read by ComfyUI through <a href="https://github.com/city96/ComfyUI-GGUF">ComfyUI-GGUF</a>.</li>
+  </ul>
+  <h3>Which format for which GPU</h3>
+  <table><tr><th>GPU generation</th><th>Example cards</th><th>Hardware-accelerated formats</th></tr>
+    <tr><td>Turing/Ampere</td><td>RTX 20/30-series, A100 (incl. 3080 Ti)</td><td>INT8 / INT8 ConvRot / INT4 ConvRot — no FP8 or NVFP4 path</td></tr>
+    <tr><td>Ada Lovelace</td><td>RTX 40-series, L40</td><td>FP8, INT8 ConvRot, INT4 ConvRot</td></tr>
+    <tr><td>Hopper</td><td>H100, H200</td><td>FP8, INT8 ConvRot, INT4 ConvRot</td></tr>
+    <tr><td>Blackwell</td><td>RTX 50-series, B100/B200</td><td>NVFP4, MXFP8, INT8 ConvRot, INT4 ConvRot</td></tr></table>
+  <p>Picking FP8 or NVFP4 on an unsupported card doesn't reliably fail at conversion time; the file may just not load or run fast.</p>
+  <h3>Sharded checkpoints</h3>
+  <p>Give any shard, the <code>.index.json</code>, or the folder. INT4 and GGUF read shards in place. The ctq formats merge them into one file first (a raw byte copy, cached in <code>merged/</code>).</p>
+  <h3>Video and audio models</h3>
+  <p>Video families (Wan, Hunyuan Video, LTX Video, MiniMax H3) work through the Convert tab; matching ctq presets are selected where they exist. Audio models have no ctq preset. GGUF works for Wan and the 2024 Hunyuan/LTX models; LTX Video 2, MiniMax H3 and audio models have no ComfyUI-GGUF architecture and are refused.</p>
+  <h3>Credit</h3>
+  <p>The ctq-path quantization is <a href="https://github.com/silveroxides/convert_to_quant">silveroxides/convert_to_quant</a>. The LLM tab runs llama.cpp. This is the Rust port of <a href="https://github.com/8bit-boom/quant-convert-gui">quant-convert-gui</a>.</p>
+</section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

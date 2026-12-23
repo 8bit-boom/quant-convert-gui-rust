@@ -48,7 +48,12 @@ pub struct BenchRow {
 
 impl BenchRow {
     pub fn label(&self) -> String {
-        format!("{}{}{}", self.quant, if self.imatrix { " + imatrix" } else { "" }, if self.emb_q8 { " + embQ8" } else { "" })
+        format!(
+            "{}{}{}",
+            self.quant,
+            if self.imatrix { " + imatrix" } else { "" },
+            if self.emb_q8 { " + embQ8" } else { "" }
+        )
     }
 }
 
@@ -107,7 +112,8 @@ struct Variant<'a> {
 }
 
 fn bench_one(binary: &Path, reference: &Path, out: &Path, v: &Variant, budget: u64) -> BenchRow {
-    let mut row = BenchRow { quant: v.quant.into(), imatrix: v.imatrix.is_some(), emb_q8: v.emb_q8, ..Default::default() };
+    let mut row =
+        BenchRow { quant: v.quant.into(), imatrix: v.imatrix.is_some(), emb_q8: v.emb_q8, ..Default::default() };
     let mut cmd = Command::new(binary);
     if let Some(m) = v.imatrix {
         cmd.arg("--imatrix").arg(m);
@@ -244,7 +250,10 @@ pub fn best_settings(rows: &[BenchRow]) -> Option<[(&'static str, &BenchRow); 3]
 
 pub fn format_report(result: &SweepResult) -> String {
     let rule = "-".repeat(62);
-    let mut lines = vec![format!("{:<24} {:>9} {:>6} {:>8} {:>11}", "setting", "size MB", "bpw", "time s", "rel err"), rule.clone()];
+    let mut lines = vec![
+        format!("{:<24} {:>9} {:>6} {:>8} {:>11}", "setting", "size MB", "bpw", "time s", "rel err"),
+        rule.clone(),
+    ];
     for r in &result.rows {
         lines.push(match &r.failed {
             Some(why) => format!("{:<24} FAILED: {why}", r.label()),

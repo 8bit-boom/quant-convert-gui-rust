@@ -209,7 +209,10 @@ mod tests {
         w.write(&src).unwrap();
 
         let edits = Edits {
-            set: vec![("x.n".into(), parse_value("UINT32", "7").unwrap()), ("x.list".into(), parse_value("ARRAY[INT32]", "[1,-2]").unwrap())],
+            set: vec![
+                ("x.n".into(), parse_value("UINT32", "7").unwrap()),
+                ("x.list".into(), parse_value("ARRAY[INT32]", "[1,-2]").unwrap()),
+            ],
             delete: HashSet::from(["x.gone".to_string()]),
             renames: HashMap::from([("b".to_string(), "c".to_string())]),
             drop_tensors: HashSet::from(["a".to_string()]),

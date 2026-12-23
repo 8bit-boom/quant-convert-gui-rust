@@ -27,33 +27,101 @@ pub struct ModelArch {
 
 /// ComfyUI-GGUF's exact key signatures, in its order.
 pub const MODEL_ARCHES: &[ModelArch] = &[
-    ModelArch { arch: "flux", keys_detect: &[&["double_blocks.0.img_attn.proj.weight"]],
-        keys_banned: &["transformer_blocks.0.attn.norm_added_k.weight"], keys_hiprec: &[] },
-    ModelArch { arch: "sd3", keys_detect: &[&["joint_blocks.0.x_block.attn.qkv.weight"]],
-        keys_banned: &["transformer_blocks.0.attn.add_q_proj.weight"], keys_hiprec: &[] },
-    ModelArch { arch: "aura", keys_detect: &[&["double_layers.3.modX.1.weight"]],
-        keys_banned: &["joint_transformer_blocks.3.ff_context.out_projection.weight"], keys_hiprec: &[] },
-    ModelArch { arch: "hidream", keys_detect: &[&["caption_projection.0.linear.weight", "double_stream_blocks.0.block.ff_i.shared_experts.w3.weight"]],
-        keys_banned: &[], keys_hiprec: &[".ff_i.gate.weight", "img_emb.emb_pos"] },
-    ModelArch { arch: "cosmos", keys_detect: &[&["blocks.0.mlp.layer1.weight", "blocks.0.adaln_modulation_cross_attn.1.weight"]],
-        keys_banned: &[], keys_hiprec: &["pos_embedder"] },
-    ModelArch { arch: "hyvid", keys_detect: &[&["double_blocks.0.img_attn_proj.weight", "txt_in.individual_token_refiner.blocks.1.self_attn_qkv.weight"]],
-        keys_banned: &[], keys_hiprec: &[] },
-    ModelArch { arch: "wan", keys_detect: &[&["blocks.0.self_attn.norm_q.weight", "text_embedding.2.weight", "head.modulation"]],
-        keys_banned: &[], keys_hiprec: &[".modulation"] },
-    ModelArch { arch: "ltxv", keys_detect: &[&["adaln_single.emb.timestep_embedder.linear_2.weight", "transformer_blocks.27.scale_shift_table", "caption_projection.linear_2.weight"]],
-        keys_banned: &[], keys_hiprec: &["scale_shift_table"] },
-    ModelArch { arch: "sdxl", keys_detect: &[
+    ModelArch {
+        arch: "flux",
+        keys_detect: &[&["double_blocks.0.img_attn.proj.weight"]],
+        keys_banned: &["transformer_blocks.0.attn.norm_added_k.weight"],
+        keys_hiprec: &[],
+    },
+    ModelArch {
+        arch: "sd3",
+        keys_detect: &[&["joint_blocks.0.x_block.attn.qkv.weight"]],
+        keys_banned: &["transformer_blocks.0.attn.add_q_proj.weight"],
+        keys_hiprec: &[],
+    },
+    ModelArch {
+        arch: "aura",
+        keys_detect: &[&["double_layers.3.modX.1.weight"]],
+        keys_banned: &["joint_transformer_blocks.3.ff_context.out_projection.weight"],
+        keys_hiprec: &[],
+    },
+    ModelArch {
+        arch: "hidream",
+        keys_detect: &[&[
+            "caption_projection.0.linear.weight",
+            "double_stream_blocks.0.block.ff_i.shared_experts.w3.weight",
+        ]],
+        keys_banned: &[],
+        keys_hiprec: &[".ff_i.gate.weight", "img_emb.emb_pos"],
+    },
+    ModelArch {
+        arch: "cosmos",
+        keys_detect: &[&["blocks.0.mlp.layer1.weight", "blocks.0.adaln_modulation_cross_attn.1.weight"]],
+        keys_banned: &[],
+        keys_hiprec: &["pos_embedder"],
+    },
+    ModelArch {
+        arch: "hyvid",
+        keys_detect: &[&[
+            "double_blocks.0.img_attn_proj.weight",
+            "txt_in.individual_token_refiner.blocks.1.self_attn_qkv.weight",
+        ]],
+        keys_banned: &[],
+        keys_hiprec: &[],
+    },
+    ModelArch {
+        arch: "wan",
+        keys_detect: &[&["blocks.0.self_attn.norm_q.weight", "text_embedding.2.weight", "head.modulation"]],
+        keys_banned: &[],
+        keys_hiprec: &[".modulation"],
+    },
+    ModelArch {
+        arch: "ltxv",
+        keys_detect: &[&[
+            "adaln_single.emb.timestep_embedder.linear_2.weight",
+            "transformer_blocks.27.scale_shift_table",
+            "caption_projection.linear_2.weight",
+        ]],
+        keys_banned: &[],
+        keys_hiprec: &["scale_shift_table"],
+    },
+    ModelArch {
+        arch: "sdxl",
+        keys_detect: &[
             &["down_blocks.0.downsamplers.0.conv.weight", "add_embedding.linear_1.weight"],
-            &["input_blocks.3.0.op.weight", "input_blocks.6.0.op.weight", "output_blocks.2.2.conv.weight", "output_blocks.5.2.conv.weight"],
+            &[
+                "input_blocks.3.0.op.weight",
+                "input_blocks.6.0.op.weight",
+                "output_blocks.2.2.conv.weight",
+                "output_blocks.5.2.conv.weight",
+            ],
             &["label_emb.0.0.weight"],
-        ], keys_banned: &[], keys_hiprec: &[] },
-    ModelArch { arch: "sd1", keys_detect: &[
+        ],
+        keys_banned: &[],
+        keys_hiprec: &[],
+    },
+    ModelArch {
+        arch: "sd1",
+        keys_detect: &[
             &["down_blocks.0.downsamplers.0.conv.weight"],
-            &["input_blocks.3.0.op.weight", "input_blocks.6.0.op.weight", "input_blocks.9.0.op.weight", "output_blocks.2.1.conv.weight", "output_blocks.5.2.conv.weight", "output_blocks.8.2.conv.weight"],
-        ], keys_banned: &[], keys_hiprec: &[] },
-    ModelArch { arch: "lumina2", keys_detect: &[&["cap_embedder.1.weight", "context_refiner.0.attention.qkv.weight"]],
-        keys_banned: &[], keys_hiprec: &[] },
+            &[
+                "input_blocks.3.0.op.weight",
+                "input_blocks.6.0.op.weight",
+                "input_blocks.9.0.op.weight",
+                "output_blocks.2.1.conv.weight",
+                "output_blocks.5.2.conv.weight",
+                "output_blocks.8.2.conv.weight",
+            ],
+        ],
+        keys_banned: &[],
+        keys_hiprec: &[],
+    },
+    ModelArch {
+        arch: "lumina2",
+        keys_detect: &[&["cap_embedder.1.weight", "context_refiner.0.attention.qkv.weight"]],
+        keys_banned: &[],
+        keys_hiprec: &[],
+    },
 ];
 
 pub fn supported_arch_names() -> String {
@@ -61,8 +129,8 @@ pub fn supported_arch_names() -> String {
 }
 
 pub const QUANT_TYPE_CHOICES: &[&str] = &[
-    "Q8_0", "Q5_1", "Q5_0", "Q4_1", "Q4_0", "F16", "BF16", "Q2_K", "Q2_K_L", "Q3_K_S", "Q3_K_M", "Q3_K_L",
-    "Q4_K_S", "Q4_K_M", "Q4_K_L", "Q5_K_S", "Q5_K_M", "Q5_K_L", "Q6_K", "Q6_K_L",
+    "Q8_0", "Q5_1", "Q5_0", "Q4_1", "Q4_0", "F16", "BF16", "Q2_K", "Q2_K_L", "Q3_K_S", "Q3_K_M", "Q3_K_L", "Q4_K_S",
+    "Q4_K_M", "Q4_K_L", "Q5_K_S", "Q5_K_M", "Q5_K_L", "Q6_K", "Q6_K_L",
 ];
 
 /// K-quant names as Hugging Face lists them -> the one tensor type they store
@@ -150,7 +218,13 @@ impl Rules<'_> {
             || self.exclude_kw.iter().any(|kw| key.contains(kw.as_str()))
             || self.exclude_re.as_ref().is_some_and(|r| re_search(r, key));
         let mut qtype = if force_f32 { GgmlType::F32 } else { self.qtype };
-        let mut kind = if high_dim { "high_dim_f32" } else if force_f32 { "f32" } else { "quantized" };
+        let mut kind = if high_dim {
+            "high_dim_f32"
+        } else if force_f32 {
+            "f32"
+        } else {
+            "quantized"
+        };
         let data = t.to_f32()?;
         let width = t.shape.last().copied().unwrap_or(1);
         if is_k_quant(qtype) && width % 256 != 0 && width % 32 == 0 {
