@@ -1,5 +1,7 @@
 //! A small GGUF v2/v3 reader and writer (little-endian).
 
+pub mod edit;
+pub mod inspect;
 pub mod quantize;
 pub mod types;
 
@@ -347,6 +349,9 @@ impl GgufWriter {
     }
     pub fn empty() -> Self {
         Self::default()
+    }
+    pub fn fields(&self) -> &[(String, Value)] {
+        &self.fields
     }
     /// Replaces an existing key in place, else appends.
     pub fn set(&mut self, key: &str, value: Value) {
