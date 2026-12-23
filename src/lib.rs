@@ -18,3 +18,8 @@ pub mod ui_settings;
 pub mod util;
 pub mod llamacpp;
 pub mod mixed_quant;
+pub mod gguf_bench;
+pub mod hf;
+pub mod kquant_plan;
+pub mod loop_timing;
+pub mod smart_quant;
