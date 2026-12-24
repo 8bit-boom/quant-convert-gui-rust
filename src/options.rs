@@ -100,12 +100,30 @@ impl ConvertOptions {
             || set(&self.fallback).is_some()
     }
 
+    /// ctq only checkpoints plain W6A8 through its mixed-precision path. Send
+    /// Learned runs there with a pattern that matches no layer, so they can be
+    /// stopped and resumed. `--fast_math` would crash that path.
+    pub fn make_w6a8_resumable(&mut self) {
+        let mixed = set(&self.custom_layers).or(set(&self.custom_type)).or(set(&self.fallback)).is_some();
+        if self.quant_format == "w6a8" && !self.simple && !mixed {
+            self.custom_layers = Some(MATCH_NOTHING.into());
+            self.custom_type = Some("int8".into());
+            self.fast_math = false;
+        }
+    }
+
+    /// Whether `make_w6a8_resumable` rerouted this run.
+    pub fn rerouted_for_resume(&self) -> bool {
+        self.custom_layers.as_deref() == Some(MATCH_NOTHING)
+    }
+
     /// True when any opt-in GPU speed flag that an old ctq wouldn't understand is set.
     pub fn uses_perf_flags(&self) -> bool {
         self.fast_math || self.compile_loop || self.loss_sync_batch > 1 || self.snapshot_interval > 1
     }
 }
 
+const MATCH_NOTHING: &str = "^$";
 pub const CONVROT_VALID_GROUP_SIZES: [i64; 5] = [4, 16, 64, 256, 1024];
 const CUSTOM_TYPES: [&str; 4] = ["fp8", "int8", "mxfp8", "nvfp4"];
 
@@ -304,5 +322,26 @@ mod tests {
         let cmd = format_command(&o).unwrap();
         assert!(cmd.contains("--exclude-layers 'a|b'"));
         assert!(cmd.ends_with("--num_iter 4000 --manual_seed 7 --fast_math"));
+    }
+
+    #[test]
+    fn learned_w6a8_takes_the_resumable_path() {
+        let mut o = ConvertOptions {
+            input_path: "m.safetensors".into(),
+            quant_format: "w6a8".into(),
+            convrot: false,
+            simple: false,
+            fast_math: true,
+            ..ConvertOptions::default()
+        };
+        assert!(!o.supports_native_resume());
+        o.make_w6a8_resumable();
+        assert!(o.supports_native_resume() && o.rerouted_for_resume() && !o.fast_math);
+        let args = build_args(&o).unwrap().join(" ");
+        assert!(args.contains("--custom-layers ^$ --custom-type int8"), "{args}");
+
+        let mut simple = ConvertOptions { quant_format: "w6a8".into(), ..ConvertOptions::default() };
+        simple.make_w6a8_resumable();
+        assert!(!simple.rerouted_for_resume());
     }
 }

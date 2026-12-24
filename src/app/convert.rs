@@ -56,7 +56,7 @@ pub fn build_options(app: &App, form: &Form, input: &str) -> ConvertOptions {
     };
     let name = form.s("output_name");
     let output_path = (!form.b("auto_output", true) && !name.is_empty()).then(|| app.output_path(&name, ""));
-    ConvertOptions {
+    let mut options = ConvertOptions {
         input_path: input.to_string(),
         output_path,
         quant_format,
@@ -91,7 +91,9 @@ pub fn build_options(app: &App, form: &Form, input: &str) -> ConvertOptions {
         snapshot_interval: form.i("snapshot_interval", 1),
         compile_loop: form.b("compile_loop", false),
         ..ConvertOptions::default()
-    }
+    };
+    options.make_w6a8_resumable();
+    options
 }
 
 /// The text of the "Command ctq will run" box.
@@ -518,6 +520,17 @@ fn run_ctq(app: &App, job: &Job, form: &Form, format: &str) -> Result<Option<Pat
         let name = format!("{}-{format}.safetensors", sharded::logical_stem(entry));
         options.output_path = Some(app.dirs.converted.join(name).to_string_lossy().into_owned());
     }
+    if options.rerouted_for_resume() {
+        if options.output_path.is_none() {
+            // ctq would call it "mixed"
+            let name = format!("{}_learned_w6a8_int8.safetensors", sharded::logical_stem(&input));
+            options.output_path = Some(app.dirs.converted.join(name).to_string_lossy().into_owned());
+        }
+        job.line(
+            "Learned W6A8 runs through ctq's mixed-precision path (with a pattern matching no layer), so that Stop \
+             saves progress after each finished layer.\n",
+        );
+    }
     let mut args = build_args(&options).map_err(|e| format!("Can't build a valid command: {e}"))?;
     let command = format_command(&options).map_err(|e| format!("Can't build a valid command: {e}"))?;
 
@@ -574,6 +587,8 @@ fn run_ctq(app: &App, job: &Job, form: &Form, format: &str) -> Result<Option<Pat
                 return Ok(None);
             };
             job.line(format!("Output: {}", path.display()));
+            // the rerouting pattern is not a setting of the model
+            let mixed = |v: &Option<String>| v.clone().filter(|_| !options.rerouted_for_resume()).unwrap_or_default();
             let kind = options.quant_format.to_uppercase();
             let quant_label = match options.quant_format.as_str() {
                 "w6a8" | "int4" => format!("{kind} ConvRot"),
@@ -600,8 +615,8 @@ fn run_ctq(app: &App, job: &Job, form: &Form, format: &str) -> Result<Option<Pat
                         ),
                         ("Mode".into(), if options.simple { "simple" } else { "learned rounding" }.into()),
                         ("Kept at full precision (regex)".into(), options.exclude_layers.clone().unwrap_or_default()),
-                        ("Mixed-precision layers (regex)".into(), options.custom_layers.clone().unwrap_or_default()),
-                        ("Mixed-precision type".into(), options.custom_type.clone().unwrap_or_default()),
+                        ("Mixed-precision layers (regex)".into(), mixed(&options.custom_layers)),
+                        ("Mixed-precision type".into(), mixed(&options.custom_type)),
                         ("Output dtype".into(), options.output_dtype.clone()),
                         ("comfy_quant metadata".into(), if options.comfy_quant { "yes" } else { "no" }.into()),
                     ],

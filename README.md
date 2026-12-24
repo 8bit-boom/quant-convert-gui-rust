@@ -40,7 +40,7 @@ cargo build --release
 | Output | Done by |
 |---|---|
 | FP8, INT8, INT8 ConvRot, NVFP4, MXFP8, INT4 (every layer) | `ctq`, run as a subprocess |
-| W6A8 with Learned rounding or mixed-precision layers | `ctq` (can't stop and resume) |
+| W6A8 with Learned rounding or mixed-precision layers | `ctq`, which saves progress after each finished layer |
 | W6A8 with Simple rounding | this app, on the GPU or CPU, with stop and resume |
 | INT4 (layers picked by regex), W3A8, W4A8, W5A8 | this app, on the GPU or CPU |
 | Image / video GGUF, Krea 2 GGUF | this app, on the GPU or CPU |
