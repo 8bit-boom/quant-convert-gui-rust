@@ -8,9 +8,33 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const INLINE_ENTRYPOINT: &str = "from convert_to_quant.cli import main; main()";
+
+/// How often a redrawing progress bar adds a line to the log.
+const BAR_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Drops most redraws of a tqdm bar: a log can't redraw a line in place.
+#[derive(Default)]
+struct BarFilter(Option<Instant>);
+
+impl BarFilter {
+    fn keep(&mut self, line: &str, now: Instant) -> bool {
+        // tqdm blanks its line before closing a bar
+        if line.trim().is_empty() {
+            return !line.starts_with(' ');
+        }
+        if !line.contains("%|") || line.contains("100%|") {
+            return true;
+        }
+        if self.0.is_some_and(|last| now.duration_since(last) < BAR_INTERVAL) {
+            return false;
+        }
+        self.0 = Some(now);
+        true
+    }
+}
 
 /// Spawn a thread that forwards a pipe line by line. `\r` counts as a line end
 /// so tqdm progress bars stream instead of arriving at exit.
@@ -19,6 +43,7 @@ fn forward(pipe: impl Read + Send + 'static, tx: mpsc::Sender<String>) {
         let mut reader = BufReader::new(pipe);
         let mut line = Vec::new();
         let mut byte = [0u8; 1];
+        let mut bars = BarFilter::default();
         loop {
             match reader.read(&mut byte) {
                 Ok(1) => {
@@ -36,7 +61,7 @@ fn forward(pipe: impl Read + Send + 'static, tx: mpsc::Sender<String>) {
                 text.pop();
                 text.push('\n');
             }
-            if tx.send(text).is_err() {
+            if bars.keep(&text, Instant::now()) && tx.send(text).is_err() {
                 return;
             }
         }
@@ -336,5 +361,17 @@ mod tests {
     fn finds_the_output_argument() {
         let args: Vec<String> = ["-i", "a", "--output=b"].iter().map(|s| s.to_string()).collect();
         assert_eq!(extract_output_path(&args), Some("b"));
+    }
+
+    #[test]
+    fn progress_bar_redraws_are_thinned() {
+        let (mut bars, start) = (BarFilter::default(), Instant::now());
+        let bar = " Optimizing:  63%|###   | 2505/4000\n";
+        assert!(bars.keep(bar, start));
+        assert!(!bars.keep(bar, start + Duration::from_millis(500)));
+        assert!(bars.keep(bar, start + BAR_INTERVAL));
+        assert!(!bars.keep("                    \n", start));
+        assert!(bars.keep("\n", start) && bars.keep("(1/5) Processing\n", start));
+        assert!(bars.keep("100%|######| 4000/4000\n", start + BAR_INTERVAL));
     }
 }
