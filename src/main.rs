@@ -227,7 +227,7 @@ fn main() -> anyhow::Result<()> {
         Some("krea2-plan") => krea2_plan_command(rest),
         Some("compare") => compare_command(rest),
         Some("modelfile") => modelfile_command(rest),
-        Some("setup") => setup::setup(),
+        Some("setup") => setup::setup(&mut print, None),
         Some("gpu-check") => gpu_check(),
         Some("update") => setup::update(),
         _ => serve(&args),

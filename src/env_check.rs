@@ -153,7 +153,7 @@ pub fn report_markdown(r: &EnvReport) -> String {
         format!("**Blackwell (for NVFP4/MXFP8)** — {}", ok(r.is_blackwell())),
         format!("**Triton** (for ctq's INT8 kernels) — {}", ok(r.triton_installed)),
         format!("**comfy-kitchen** (for ctq's NVFP4/MXFP8) — {}", ok(r.comfy_kitchen_installed)),
-        "**GGUF export, INT4 ConvRot (pick layers), W3A8/W4A8/W5A8** — ✅ built in (CPU)".to_string(),
+        "**GGUF export, INT4 ConvRot (pick layers), W3A8/W4A8/W5A8** — ✅ built in".to_string(),
     ]
     .join("\n\n")
 }

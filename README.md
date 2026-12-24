@@ -17,6 +17,9 @@ You need [Rust](https://rustup.rs). Python 3.10+ is only needed for the formats
 ./install.sh        # Windows: install.bat
 ```
 
+The **Install everything missing** button on the Environment tab does the same
+Python setup from the page.
+
 That builds the app, creates `.venv` with PyTorch (matched to your NVIDIA driver)
 and [`ctq`](https://github.com/8bit-boom/convert_to_quant), and starts it at
 <http://127.0.0.1:7860>. Later: `./run.sh` to start, `./update.sh` to update.

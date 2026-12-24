@@ -5,6 +5,8 @@
 
 use crate::env_check::{check_environment, report_markdown};
 use crate::llamacpp;
+use crate::run_control::RunControl;
+use crate::runner::{self, Exit, StreamOptions};
 use crate::util::{app_dir, which};
 use anyhow::{bail, ensure, Context, Result};
 use std::path::{Path, PathBuf};
@@ -26,13 +28,32 @@ fn venv_python(dir: &Path) -> PathBuf {
     dir.join(".venv").join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" })
 }
 
-fn run(program: &Path, args: &[&str]) -> bool {
-    println!("$ {} {}", program.display(), args.join(" "));
-    Command::new(program).args(args).status().is_ok_and(|s| s.success())
+/// Where the output goes, and what stops the run.
+struct Out<'a> {
+    log: &'a mut dyn FnMut(&str),
+    control: Option<&'a RunControl>,
 }
 
-fn pip(python: &Path, args: &[&str]) -> bool {
-    run(python, &[&["-m", "pip", "install"], args].concat())
+impl Out<'_> {
+    fn say(&mut self, text: impl AsRef<str>) {
+        (self.log)(&format!("{}\n", text.as_ref()));
+    }
+    fn stopped(&self) -> bool {
+        self.control.is_some_and(RunControl::is_cancelled)
+    }
+    /// Run a program, streaming its output. False if it failed or was stopped.
+    fn run(&mut self, program: &Path, args: &[&str]) -> bool {
+        if self.stopped() {
+            return false;
+        }
+        let argv: Vec<String> =
+            std::iter::once(program.to_string_lossy().into_owned()).chain(args.iter().map(|a| a.to_string())).collect();
+        let options = StreamOptions { control: self.control, ..Default::default() };
+        runner::stream(&argv, &options, self.log) == Exit::Ok
+    }
+    fn pip(&mut self, python: &Path, args: &[&str]) -> bool {
+        self.run(python, &[&["-m", "pip", "install"], args].concat())
+    }
 }
 
 fn output(program: &Path, args: &[&str]) -> Option<String> {
@@ -45,9 +66,10 @@ fn has_module(python: &Path, module: &str) -> bool {
     output(python, &["-c", &code]).is_some()
 }
 
-/// The highest CUDA version the driver supports, from `nvidia-smi`'s header.
+/// The highest CUDA version the driver supports, from `nvidia-smi`'s header
+/// ("CUDA Version:", or "CUDA UMD Version:" on some drivers).
 fn parse_cuda_version(text: &str) -> Option<(u32, u32)> {
-    let rest = text.split_once("CUDA Version:")?.1.trim_start();
+    let rest = text.split_once("CUDA")?.1.split_once("Version:")?.1.trim_start();
     let version = rest.split(|c: char| !c.is_ascii_digit() && c != '.').next()?;
     let (major, minor) = version.split_once('.')?;
     Some((major.parse().ok()?, minor.parse().ok()?))
@@ -57,35 +79,55 @@ fn wheel_tag(driver: (u32, u32)) -> &'static str {
     CUDA_WHEEL_TAGS.iter().find(|(min, _)| driver >= *min).map_or("cu118", |(_, tag)| tag)
 }
 
-fn install_torch(python: &Path) {
-    if has_module(python, "torch") {
-        println!("PyTorch already installed - skipping (delete .venv to force a reinstall).");
-        return;
-    }
-    let driver = which("nvidia-smi").and_then(|p| output(&p, &[])).and_then(|t| parse_cuda_version(&t));
-    let tag = match driver {
+/// The PyTorch wheel set for this machine: a CUDA tag, or "cpu".
+fn torch_build(out: &mut Out) -> &'static str {
+    let Some(smi) = which("nvidia-smi") else {
+        out.say("No NVIDIA GPU/driver found: using CPU-only PyTorch, which makes ctq slow.");
+        return "cpu";
+    };
+    match output(&smi, &[]).and_then(|t| parse_cuda_version(&t)) {
         Some(v) => {
             let tag = wheel_tag(v);
-            println!("NVIDIA driver supports up to CUDA {}.{} -> PyTorch build '{tag}'.", v.0, v.1);
+            out.say(format!("NVIDIA driver supports up to CUDA {}.{} -> PyTorch build '{tag}'.", v.0, v.1));
             tag
         }
         None => {
-            println!("No NVIDIA GPU/driver detected - installing CPU-only PyTorch.");
-            println!("ctq conversion will work but be slow. Install NVIDIA drivers and re-run for GPU support.");
-            "cpu"
+            out.say("Couldn't read the CUDA version from nvidia-smi: using PyTorch build 'cu128'.");
+            "cu128"
         }
-    };
-    // macOS wheels come from PyPI, not from a CUDA index
-    let index = format!("https://download.pytorch.org/whl/{tag}");
-    let args: &[&str] = if cfg!(target_os = "macos") { &["torch"] } else { &["torch", "--index-url", &index] };
-    if !pip(python, args) {
-        println!("!! PyTorch install failed - see https://pytorch.org/get-started/locally/");
     }
 }
 
-fn install_triton(python: &Path) {
+fn install_torch(out: &mut Out, python: &Path) -> bool {
+    let present = has_module(python, "torch");
+    let has_cuda =
+        present && output(python, &["-c", "import torch, sys; sys.exit(not torch.cuda.is_available())"]).is_some();
+    if has_cuda {
+        out.say("PyTorch with CUDA is already installed.");
+        return true;
+    }
+    // macOS wheels come from PyPI, not from a CUDA index
+    if cfg!(target_os = "macos") {
+        return present || out.pip(python, &["torch"]);
+    }
+    let tag = torch_build(out);
+    if present && tag == "cpu" {
+        out.say("PyTorch is already installed.");
+        return true;
+    }
+    let index = format!("https://download.pytorch.org/whl/{tag}");
+    let mut args = vec!["torch", "--index-url", &index];
+    if present {
+        out.say("The installed PyTorch can't use your GPU - replacing it.");
+        args.push("--force-reinstall");
+    }
+    out.say("Downloading PyTorch. The CUDA build is several GB, so this takes a while.");
+    out.pip(python, &args)
+}
+
+fn install_triton(out: &mut Out, python: &Path) -> bool {
     if has_module(python, "triton") || cfg!(target_os = "macos") {
-        return;
+        return true;
     }
     let package = if cfg!(windows) {
         // triton-windows' supported ceiling tracks the installed torch version
@@ -99,35 +141,69 @@ fn install_triton(python: &Path) {
     } else {
         "triton"
     };
-    println!("Installing Triton (optional, speeds up INT8 kernels): {package}");
-    if !pip(python, &["-U", package]) {
-        println!("!! Triton install failed - it is optional, continuing without it.");
-    }
+    out.pip(python, &["-U", package])
 }
 
-/// Create `.venv` with PyTorch and ctq.
-pub fn setup() -> Result<()> {
+fn install_ctq(out: &mut Out, python: &Path) -> bool {
+    if !out.pip(python, &["safetensors>=0.4.2", "scipy"]) {
+        return false;
+    }
+    // the 8bit-boom build has checkpoints; without them resume starts over
+    if has_module(python, "convert_to_quant.checkpoint") {
+        out.say("ctq is already installed.");
+        return true;
+    }
+    if which("git").is_some() {
+        let present = has_module(python, "convert_to_quant");
+        let args: &[&str] = if present { &["--force-reinstall", "--no-deps", CTQ] } else { &[CTQ] };
+        if out.pip(python, args) {
+            return true;
+        }
+    } else {
+        out.say("Git was not found, so the build with stop/resume support can't be fetched.");
+    }
+    out.say("Installing convert-to-quant from PyPI instead (a stopped run restarts from scratch).");
+    !out.stopped() && out.pip(python, &["convert-to-quant"])
+}
+
+/// A Python 3.10+ to build `.venv` from.
+fn system_python() -> Option<PathBuf> {
+    let check = "import sys; sys.exit(sys.version_info < (3, 10))";
+    ["python3", "python"].iter().filter_map(|n| which(n)).find(|p| output(p, &["-c", check]).is_some())
+}
+
+/// Create `.venv` if needed and install whatever it is missing for `ctq`:
+/// PyTorch, ctq, Triton and comfy-kitchen.
+pub fn setup(log: &mut dyn FnMut(&str), control: Option<&RunControl>) -> Result<()> {
+    let mut out = Out { log, control };
     let dir = std::path::absolute(app_dir())?;
     let python = venv_python(&dir);
     if !python.is_file() {
-        let system = which("python3").or_else(|| which("python")).context(
-            "Python 3.10+ was not found on PATH. It is only needed for the FP8/INT8/NVFP4 formats (ctq); \
+        let system = system_python().context(
+            "Python 3.10+ was not found on PATH. Install it from https://www.python.org/downloads/ and try again. \
              GGUF and INT4 work without it.",
         )?;
-        println!("Creating a virtual environment in .venv ...");
-        ensure!(run(&system, &["-m", "venv", &dir.join(".venv").to_string_lossy()]), "couldn't create .venv");
+        out.say(format!("Creating a virtual environment in {} ...", dir.join(".venv").display()));
+        ensure!(out.run(&system, &["-m", "venv", &dir.join(".venv").to_string_lossy()]), "couldn't create .venv");
     }
-    pip(&python, &["--upgrade", "pip"]);
-    install_torch(&python);
-    install_triton(&python);
-    ensure!(pip(&python, &[CTQ, "safetensors>=0.4.2", "scipy"]), "installing ctq failed - see the error above");
-    // a ctq from PyPI has no checkpoints, so resume would restart from scratch
-    if !has_module(&python, "convert_to_quant.checkpoint") {
-        println!("The installed ctq has no checkpoint support - installing the 8bit-boom build...");
-        pip(&python, &["--force-reinstall", "--no-deps", CTQ]);
+    out.pip(&python, &["--upgrade", "pip"]);
+
+    let mut failed = Vec::new();
+    ensure!(install_torch(&mut out, &python), "installing PyTorch failed or was stopped - see the log above");
+    if !install_ctq(&mut out, &python) {
+        failed.push("ctq");
     }
-    println!("\n{}", report_markdown(&check_environment()).replace("**", "").replace('`', ""));
-    println!("Setup complete.");
+    if !install_triton(&mut out, &python) {
+        failed.push("Triton (optional: speeds up INT8)");
+    }
+    if !has_module(&python, "comfy_kitchen") && !out.pip(&python, &["comfy-kitchen>=0.2.42"]) {
+        failed.push("comfy-kitchen (needed only for NVFP4/MXFP8)");
+    }
+    runner::forget_ctq_features();
+    ensure!(!out.stopped(), "stopped - run it again to finish");
+    out.say(format!("\n{}", report_markdown(&check_environment()).replace("**", "").replace('`', "")));
+    ensure!(failed.is_empty(), "not installed: {}", failed.join(", "));
+    out.say("\nSetup complete.");
     Ok(())
 }
 
@@ -135,8 +211,10 @@ pub fn setup() -> Result<()> {
 pub fn update() -> Result<()> {
     let dir = std::path::absolute(app_dir())?;
     let python = venv_python(&dir);
-    let ctq_ok = !python.is_file() || !has_module(&python, "convert_to_quant") || pip(&python, &["--upgrade", CTQ]);
     let mut log = |line: &str| print!("{line}");
+    let ctq_ok = !python.is_file()
+        || !has_module(&python, "convert_to_quant")
+        || Out { log: &mut log, control: None }.pip(&python, &["--upgrade", CTQ]);
     let mut ctx = llamacpp::Ctx { log: &mut log, control: None };
     let llama_ok = llamacpp::update(&dir.join("llama.cpp"), &mut ctx).is_ok();
     if !ctq_ok || !llama_ok {
@@ -155,6 +233,7 @@ mod tests {
         assert_eq!(parse_cuda_version(header), Some((12, 9)));
         assert_eq!(wheel_tag((12, 9)), "cu128");
         assert_eq!(wheel_tag((11, 0)), "cu118");
+        assert_eq!(parse_cuda_version("Driver Version: 596.2   CUDA UMD Version: 13.2 |"), Some((13, 2)));
         assert_eq!(parse_cuda_version("no gpu"), None);
     }
 }

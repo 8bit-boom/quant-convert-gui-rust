@@ -216,7 +216,13 @@
 <section class="tab" id="tab-env">
   <p>FP8/INT8/NVFP4 conversion runs on your machine through <code>ctq</code>. This checks whether it (and PyTorch/CUDA) are installed and what hardware is available. INT4, W3A8–W5A8 and GGUF need none of it.</p>
   <div id="env_report">Checking…</div>
-  <button id="env_refresh">Re-check environment</button>
+  <div class="row">
+    <button class="primary" data-run="install-missing" data-panel="install">Install everything missing</button>
+    <button id="env_refresh">Re-check environment</button>
+    <button data-control="stop" data-panel="install">Stop</button>
+  </div>
+  <p class="muted">Creates <code>.venv</code> in the app's folder and installs PyTorch (matched to your NVIDIA driver), ctq, Triton and comfy-kitchen. It needs Python 3.10+ and downloads several GB. llama.cpp is set up on the LLM tab.</p>
+  <div data-panel="install"><div class="log short hidden"></div><p class="status muted"></p></div>
   <h3>GPU test</h3>
   <p>Runs every GPU kernel of this app's converters on test data, checks the result against the CPU code, and times both. Takes a few seconds to a minute.</p>
   <button class="primary" data-run="gpu-test" data-panel="gpu">Test GPU</button>

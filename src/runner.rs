@@ -238,14 +238,21 @@ fn ctq_has(python: Option<&str>, module: &str, flag: &str) -> bool {
     })
 }
 
+/// What `cached` has learned about the installed ctq.
+static FEATURES: Mutex<Option<HashMap<(String, &'static str), bool>>> = Mutex::new(None);
+
+/// Ask again after ctq was installed or changed.
+pub fn forget_ctq_features() {
+    *FEATURES.lock().unwrap() = None;
+}
+
 fn cached(python: Option<&str>, module: &'static str, flag: &str) -> bool {
-    static CACHE: Mutex<Option<HashMap<(String, &'static str), bool>>> = Mutex::new(None);
     let key = (python_or_default(python), module);
-    if let Some(v) = CACHE.lock().unwrap().get_or_insert_with(HashMap::new).get(&key) {
+    if let Some(v) = FEATURES.lock().unwrap().get_or_insert_with(HashMap::new).get(&key) {
         return *v;
     }
     let ok = ctq_has(python, module, flag);
-    CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, ok);
+    FEATURES.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, ok);
     ok
 }
 

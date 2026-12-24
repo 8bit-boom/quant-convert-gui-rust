@@ -172,6 +172,10 @@ fn gpu_test(_: &App, job: &Job, _: &Form) -> Result<(), String> {
     crate::gpu::check(crate::gpu::VALUES, &mut |line| job.log(line)).map(drop)
 }
 
+fn install_missing(_: &App, job: &Job, _: &Form) -> Result<(), String> {
+    crate::setup::setup(&mut |text| job.log(text), Some(&job.control)).map_err(|e| format!("{e:#}"))
+}
+
 type Work = fn(&App, &Job, &Form) -> Result<(), String>;
 
 /// action -> (lane, handler)
@@ -201,6 +205,7 @@ fn action(name: &str) -> Option<(&'static str, Work)> {
         "modelfile" => ("modelfile", tools::modelfile),
         "editor-save" => ("editor", tools::editor_save),
         "gpu-test" => ("gpu", gpu_test),
+        "install-missing" => ("install", install_missing),
         _ => return None,
     })
 }
