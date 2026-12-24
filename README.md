@@ -86,9 +86,12 @@ new inputs: on a test layer twice as wide, weight error rose from 2.05% to 2.49%
 With at least twice as many samples as the layer is wide it changed almost
 nothing. A full-model comparison of a Kroma-based checkpoint agreed: Simple had
 the lower weight error (2.07% against 2.20%) and about the same output error on
-real inputs. INT8 rowwise was more accurate than both, in a larger file. For
-INT8, Simple and Learned gave the same weight codes on a small test model. Other
-formats and calibration on real data were not tested.
+real inputs. INT8 rowwise was more accurate than both, in a larger file.
+
+**For INT8 rowwise, Simple is enough too.** On the same checkpoint, Simple and
+Learned both had 0.907% weight error and nearly the same model output error
+(1.401% and 1.392%); 0.0004% of the stored weight values differed. Other formats
+and calibration on real data were not tested.
 
 ## Command line
 
