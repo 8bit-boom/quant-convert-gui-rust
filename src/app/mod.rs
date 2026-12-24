@@ -364,10 +364,12 @@ mod tests {
     #[test]
     fn output_names() {
         let app = App::new(PathBuf::from("/app"));
-        assert_eq!(app.output_path("", "d.gguf"), "/app/converted/d.gguf");
-        assert_eq!(app.output_path("x.gguf", "d.gguf"), "/app/converted/x.gguf");
-        assert_eq!(app.output_path("/tmp/x.gguf", "d.gguf"), "/tmp/x.gguf");
-        assert_eq!(app.output_path("sub/x.gguf", "d.gguf"), "sub/x.gguf");
+        // compared as paths: the separator differs on Windows
+        let out = |name| PathBuf::from(app.output_path(name, "d.gguf"));
+        assert_eq!(out(""), Path::new("/app/converted/d.gguf"));
+        assert_eq!(out("x.gguf"), Path::new("/app/converted/x.gguf"));
+        assert_eq!(out("/tmp/x.gguf"), Path::new("/tmp/x.gguf"));
+        assert_eq!(out("sub/x.gguf"), Path::new("sub/x.gguf"));
     }
 
     #[test]
