@@ -1,5 +1,5 @@
 @echo off
-rem Build the app, set up ctq (needs Python 3.10+), then start it.
+rem Build the app, set up ctq (with pixi), then start it.
 cd /d "%~dp0"
 where cargo >nul 2>nul || (
     echo Rust is not installed. Get it from https://rustup.rs and re-run this script.

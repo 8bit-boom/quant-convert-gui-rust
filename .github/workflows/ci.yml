@@ -21,3 +21,14 @@ jobs:
       - run: cargo test --release
       - run: cargo run --release -- --device gpu gpu-check
         continue-on-error: true
+      # the real pixi setup, CUDA build of PyTorch included, as on a Windows
+      # machine with an NVIDIA card
+      - if: runner.os == 'Windows'
+        shell: bash
+        env:
+          QUANT_GUI_HOME: ${{ runner.temp }}/app
+          QUANT_GUI_TORCH: cu130
+        run: |
+          mkdir -p "$QUANT_GUI_HOME"
+          cargo run --release -- setup
+          "$QUANT_GUI_HOME/.pixi/envs/default/python.exe" -c "import torch, convert_to_quant.utils.debounced_gc; print(torch.__version__)"

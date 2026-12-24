@@ -176,7 +176,7 @@
       <label>Snapshot every N improvements<select name="snapshot_interval"><option>1</option><option>4</option><option>8</option><option>16</option></select></label>
     </div>
     <p id="perf_notice" class="hidden">⚠️ The ctq this app would launch doesn't support the GPU speed flags. Click <b>Install everything missing</b> on the Environment tab to update it.</p>
-    <label>Python executable running ctq (optional)<input type="text" name="python_exe" placeholder="leave blank to use .venv / PATH"></label>
+    <label>Python executable running ctq (optional)<input type="text" name="python_exe" placeholder="leave blank to use the app's own / PATH"></label>
   </details>
 
   <h3>5. Output</h3>
@@ -221,7 +221,7 @@
     <button id="env_refresh">Re-check environment</button>
     <button data-control="stop" data-panel="install">Stop</button>
   </div>
-  <p class="muted">Creates <code>.venv</code> in the app's folder and installs PyTorch (matched to your NVIDIA driver), ctq, Triton and comfy-kitchen. It needs Python 3.10+ and downloads several GB. llama.cpp is set up on the LLM tab.</p>
+  <p class="muted">Uses <a href="https://pixi.sh">pixi</a> (downloaded if you don't have it) to put its own Python, PyTorch matched to your NVIDIA driver, ctq, Triton and comfy-kitchen in the app's <code>.pixi</code> folder. No installed Python is needed. It downloads several GB. llama.cpp is set up on the LLM tab.</p>
   <div data-panel="install"><div class="log short hidden"></div><p class="status muted"></p></div>
   <h3>GPU test</h3>
   <p>Runs every GPU kernel of this app's converters on test data, checks the result against the CPU code, and times both. Takes a few seconds to a minute.</p>

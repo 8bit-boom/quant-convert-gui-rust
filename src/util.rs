@@ -48,12 +48,23 @@ pub fn which(name: &str) -> Option<PathBuf> {
 }
 
 /// The Python interpreter that runs ctq and llama.cpp's scripts:
-/// `QUANT_GUI_PYTHON`, else a `.venv` next to the app, else PATH.
+/// The Python of the pixi environment in `dir`.
+pub fn pixi_python(dir: &Path) -> PathBuf {
+    let env = dir.join(".pixi").join("envs").join("default");
+    env.join(if cfg!(windows) { "python.exe" } else { "bin/python" })
+}
+
+/// `QUANT_GUI_PYTHON`, else the app's pixi environment, else a `.venv` next to
+/// the app (made by earlier versions), else PATH.
 pub fn default_python() -> String {
     if let Ok(p) = std::env::var("QUANT_GUI_PYTHON") {
         if !p.trim().is_empty() {
             return p;
         }
+    }
+    let pixi = pixi_python(&app_dir());
+    if pixi.is_file() {
+        return pixi.to_string_lossy().into_owned();
     }
     let venv = app_dir().join(".venv").join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" });
     if venv.is_file() {

@@ -1,18 +1,23 @@
-//! `setup` and `update`: the Python side that `ctq` needs, in `.venv`.
+//! `setup` and `update`: the Python side that `ctq` needs, managed by pixi.
 //!
-//! PyTorch is picked to match the NVIDIA driver, so nobody has to choose a
-//! CUDA wheel by hand. Safe to re-run: what is already installed is skipped.
+//! pixi brings its own Python and keeps the environment in `.pixi` next to the
+//! app, so nothing installed on the machine can get mixed in. PyTorch is picked
+//! to match the NVIDIA driver. Safe to re-run.
 
 use crate::env_check::{check_environment, report_markdown};
 use crate::llamacpp;
 use crate::run_control::RunControl;
 use crate::runner::{self, Exit, StreamOptions};
-use crate::util::{app_dir, which};
+use crate::util::{app_dir, pixi_python, which};
 use anyhow::{bail, ensure, Context, Result};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const CTQ: &str = "convert-to-quant @ git+https://github.com/8bit-boom/convert_to_quant@main";
+const CTQ_GIT: &str = r#"{ git = "https://github.com/8bit-boom/convert_to_quant", branch = "main" }"#;
+/// For machines without Git.
+const CTQ_ARCHIVE: &str = r#"{ url = "https://github.com/8bit-boom/convert_to_quant/archive/refs/heads/main.tar.gz" }"#;
+/// First line of the manifest this file writes; one without it is left alone.
+const GENERATED: &str = "# Written by Quant Convert GUI's setup; changes here are overwritten.";
 
 /// (CUDA version the driver must support, wheel tag), newest first.
 const CUDA_WHEEL_TAGS: &[((u32, u32), &str)] = &[
@@ -23,10 +28,6 @@ const CUDA_WHEEL_TAGS: &[((u32, u32), &str)] = &[
     ((12, 1), "cu121"),
     ((11, 8), "cu118"),
 ];
-
-fn venv_python(dir: &Path) -> PathBuf {
-    dir.join(".venv").join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" })
-}
 
 /// Where the output goes, and what stops the run.
 struct Out<'a> {
@@ -50,9 +51,6 @@ impl Out<'_> {
             std::iter::once(program.to_string_lossy().into_owned()).chain(args.iter().map(|a| a.to_string())).collect();
         let options = StreamOptions { control: self.control, ..Default::default() };
         runner::stream(&argv, &options, self.log) == Exit::Ok
-    }
-    fn pip(&mut self, python: &Path, args: &[&str]) -> bool {
-        self.run(python, &[&["-m", "pip", "install"], args].concat())
     }
 }
 
@@ -79,131 +77,141 @@ fn wheel_tag(driver: (u32, u32)) -> &'static str {
     CUDA_WHEEL_TAGS.iter().find(|(min, _)| driver >= *min).map_or("cu118", |(_, tag)| tag)
 }
 
-/// The PyTorch wheel set for this machine: a CUDA tag, or "cpu".
-fn torch_build(out: &mut Out) -> &'static str {
+/// Where PyTorch comes from: a CUDA tag, "cpu", or "pypi" (macOS).
+/// `QUANT_GUI_TORCH` overrides the choice.
+fn torch_build(out: &mut Out) -> String {
+    if let Some(chosen) = std::env::var("QUANT_GUI_TORCH").ok().filter(|v| !v.is_empty()) {
+        return chosen;
+    }
+    if cfg!(target_os = "macos") {
+        return "pypi".into();
+    }
     let Some(smi) = which("nvidia-smi") else {
         out.say("No NVIDIA GPU/driver found: using CPU-only PyTorch, which makes ctq slow.");
-        return "cpu";
+        return "cpu".into();
     };
     match output(&smi, &[]).and_then(|t| parse_cuda_version(&t)) {
         Some(v) => {
             let tag = wheel_tag(v);
             out.say(format!("NVIDIA driver supports up to CUDA {}.{} -> PyTorch build '{tag}'.", v.0, v.1));
-            tag
+            tag.into()
         }
         None => {
             out.say("Couldn't read the CUDA version from nvidia-smi: using PyTorch build 'cu128'.");
-            "cu128"
+            "cu128".into()
         }
     }
 }
 
-fn install_torch(out: &mut Out, python: &Path) -> bool {
-    let present = has_module(python, "torch");
-    let has_cuda =
-        present && output(python, &["-c", "import torch, sys; sys.exit(not torch.cuda.is_available())"]).is_some();
-    if has_cuda {
-        out.say("PyTorch with CUDA is already installed.");
-        return true;
-    }
-    // macOS wheels come from PyPI, not from a CUDA index
-    if cfg!(target_os = "macos") {
-        return present || out.pip(python, &["torch"]);
-    }
-    let tag = torch_build(out);
-    if present && tag == "cpu" {
-        out.say("PyTorch is already installed.");
-        return true;
-    }
-    let index = format!("https://download.pytorch.org/whl/{tag}");
-    let mut args = vec!["torch", "--index-url", &index];
-    if present {
-        out.say("The installed PyTorch can't use your GPU - replacing it.");
-        args.push("--force-reinstall");
-    }
-    out.say("Downloading PyTorch. The CUDA build is several GB, so this takes a while.");
-    out.pip(python, &args)
-}
-
-fn install_triton(out: &mut Out, python: &Path) -> bool {
-    if has_module(python, "triton") || cfg!(target_os = "macos") {
-        return true;
-    }
-    let package = if cfg!(windows) {
-        // triton-windows' supported ceiling tracks the installed torch version
-        let version = output(python, &["-c", "import torch; print(torch.__version__)"]).unwrap_or_default();
-        let mut parts = version.split('.').map(|p| p.trim().parse::<u32>().unwrap_or(0));
-        match (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) {
-            v if v >= (2, 12) => "triton-windows<3.8",
-            v if v >= (2, 10) => "triton-windows<3.7",
-            _ => "triton-windows",
-        }
-    } else {
-        "triton"
+/// The pixi.toml for one platform and PyTorch build.
+fn manifest(platform: &str, torch: &str, git: bool) -> String {
+    let index = match torch {
+        "pypi" => String::new(),
+        tag => format!(r#", index = "https://download.pytorch.org/whl/{tag}""#),
     };
-    out.pip(python, &["-U", package])
+    // Linux's CUDA torch brings triton itself; the range follows current torch
+    let triton = if platform == "win-64" && torch.starts_with("cu") { "triton-windows = \"<3.8\"\n" } else { "" };
+    let ctq = if git { CTQ_GIT } else { CTQ_ARCHIVE };
+    // ctq doesn't declare numpy, tqdm, safetensors or scipy, so they are listed
+    format!(
+        r#"{GENERATED}
+[workspace]
+name = "quant-convert-gui"
+channels = ["conda-forge"]
+platforms = ["{platform}"]
+conda-pypi-map = false
+
+[dependencies]
+python = "3.12.*"
+
+[pypi-dependencies]
+torch = {{ version = "*"{index} }}
+convert-to-quant = {ctq}
+numpy = "*"
+tqdm = "*"
+safetensors = ">=0.4.2"
+scipy = "*"
+comfy-kitchen = ">=0.2.42"
+{triton}"#
+    )
 }
 
-fn install_ctq(out: &mut Out, python: &Path) -> bool {
-    if !out.pip(python, &["safetensors>=0.4.2", "scipy"]) {
-        return false;
-    }
-    // the 8bit-boom build has checkpoints (for resume) and the GPU speed flags;
-    // an older build of it has only the first
-    if has_module(python, "convert_to_quant.checkpoint") && has_module(python, "convert_to_quant.utils.debounced_gc") {
-        out.say("ctq is already installed.");
-        return true;
-    }
-    if which("git").is_some() {
-        let present = has_module(python, "convert_to_quant");
-        let args: &[&str] = if present { &["--force-reinstall", "--no-deps", CTQ] } else { &[CTQ] };
-        if out.pip(python, args) {
-            return true;
-        }
-    } else {
-        out.say("Git was not found, so the build with stop/resume support can't be fetched.");
-    }
-    out.say("Installing convert-to-quant from PyPI instead (a stopped run restarts from scratch).");
-    !out.stopped() && out.pip(python, &["convert-to-quant"])
+fn platform() -> Result<&'static str> {
+    Ok(match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => "win-64",
+        ("linux", "x86_64") => "linux-64",
+        ("linux", "aarch64") => "linux-aarch64",
+        ("macos", "aarch64") => "osx-arm64",
+        ("macos", "x86_64") => "osx-64",
+        (os, arch) => bail!("pixi setup isn't supported on {os} {arch}"),
+    })
 }
 
-/// A Python 3.10+ to build `.venv` from.
-fn system_python() -> Option<PathBuf> {
-    let check = "import sys; sys.exit(sys.version_info < (3, 10))";
-    ["python3", "python"].iter().filter_map(|n| which(n)).find(|p| output(p, &["-c", check]).is_some())
+/// pixi from PATH or its usual place, else a private copy next to the app,
+/// downloaded from pixi's GitHub releases.
+fn find_pixi(out: &mut Out, dir: &Path) -> Result<PathBuf> {
+    let name = if cfg!(windows) { "pixi.exe" } else { "pixi" };
+    let own = dir.join(".pixi-bin");
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    let installed = home.map(|h| PathBuf::from(h).join(".pixi").join("bin").join(name));
+    if let Some(found) =
+        which("pixi").or_else(|| [Some(own.join(name)), installed].into_iter().flatten().find(|p| p.is_file()))
+    {
+        return Ok(found);
+    }
+    let arch = std::env::consts::ARCH;
+    let asset = match std::env::consts::OS {
+        "windows" => format!("pixi-{arch}-pc-windows-msvc.zip"),
+        "macos" => format!("pixi-{arch}-apple-darwin.tar.gz"),
+        _ => format!("pixi-{arch}-unknown-linux-musl.tar.gz"),
+    };
+    out.say("Downloading pixi ...");
+    std::fs::create_dir_all(&own)?;
+    let archive = own.join(&asset).to_string_lossy().into_owned();
+    let url = format!("https://github.com/prefix-dev/pixi/releases/latest/download/{asset}");
+    let curl = which("curl").context("curl was not found. Install pixi from https://pixi.sh and try again.")?;
+    ensure!(out.run(&curl, &["-fL", "--no-progress-meter", "-o", &archive, &url]), "downloading pixi failed");
+    // Windows' own tar reads zip files; another tar on PATH may not
+    let tar = match std::env::var_os("SystemRoot") {
+        Some(root) if cfg!(windows) => PathBuf::from(root).join("System32").join("tar.exe"),
+        _ => which("tar").context("tar was not found")?,
+    };
+    let unpacked = out.run(&tar, &["-xf", &archive, "-C", &own.to_string_lossy()]);
+    let _ = std::fs::remove_file(&archive);
+    ensure!(unpacked && own.join(name).is_file(), "unpacking pixi failed");
+    Ok(own.join(name))
 }
 
-/// Create `.venv` if needed and install whatever it is missing for `ctq`:
-/// PyTorch, ctq, Triton and comfy-kitchen.
+/// Install everything `ctq` needs into the app's pixi environment.
 pub fn setup(log: &mut dyn FnMut(&str), control: Option<&RunControl>) -> Result<()> {
     let mut out = Out { log, control };
     let dir = std::path::absolute(app_dir())?;
-    let python = venv_python(&dir);
-    if !python.is_file() {
-        let system = system_python().context(
-            "Python 3.10+ was not found on PATH. Install it from https://www.python.org/downloads/ and try again. \
-             GGUF and INT4 work without it.",
-        )?;
-        out.say(format!("Creating a virtual environment in {} ...", dir.join(".venv").display()));
-        ensure!(out.run(&system, &["-m", "venv", &dir.join(".venv").to_string_lossy()]), "couldn't create .venv");
+    let toml = dir.join("pixi.toml");
+    if toml.is_file() {
+        ensure!(
+            std::fs::read_to_string(&toml)?.starts_with(GENERATED),
+            "{} exists and was not written by this app - move it away first",
+            toml.display()
+        );
     }
-    out.pip(&python, &["--upgrade", "pip"]);
+    let pixi = find_pixi(&mut out, &dir)?;
+    let torch = torch_build(&mut out);
+    std::fs::write(&toml, manifest(platform()?, &torch, which("git").is_some()))?;
+    let manifest_path = toml.to_string_lossy().into_owned();
+    out.say("Installing Python, PyTorch and ctq. The CUDA build is several GB, so this takes a while.");
+    let installed = out.run(&pixi, &["install", "--manifest-path", &manifest_path]);
+    ensure!(!out.stopped(), "stopped - run it again to finish");
+    ensure!(installed, "pixi install failed - see the log above");
 
-    let mut failed = Vec::new();
-    ensure!(install_torch(&mut out, &python), "installing PyTorch failed or was stopped - see the log above");
-    if !install_ctq(&mut out, &python) {
-        failed.push("ctq");
-    }
-    if !install_triton(&mut out, &python) {
-        failed.push("Triton (optional: speeds up INT8)");
-    }
-    if !has_module(&python, "comfy_kitchen") && !out.pip(&python, &["comfy-kitchen>=0.2.42"]) {
-        failed.push("comfy-kitchen (needed only for NVFP4/MXFP8)");
+    // a lock file from an earlier run can hold an old ctq
+    let python = pixi_python(&dir);
+    if !has_module(&python, "convert_to_quant.utils.debounced_gc") {
+        out.say("The installed ctq is out of date - updating it.");
+        out.run(&pixi, &["update", "--manifest-path", &manifest_path, "convert-to-quant"]);
     }
     runner::forget_ctq_features();
     ensure!(!out.stopped(), "stopped - run it again to finish");
     out.say(format!("\n{}", report_markdown(&check_environment()).replace("**", "").replace('`', "")));
-    ensure!(failed.is_empty(), "not installed: {}", failed.join(", "));
     out.say("\nSetup complete.");
     Ok(())
 }
@@ -211,11 +219,14 @@ pub fn setup(log: &mut dyn FnMut(&str), control: Option<&RunControl>) -> Result<
 /// Upgrade only what is already set up: ctq and llama.cpp.
 pub fn update() -> Result<()> {
     let dir = std::path::absolute(app_dir())?;
-    let python = venv_python(&dir);
     let mut log = |line: &str| print!("{line}");
-    let ctq_ok = !python.is_file()
-        || !has_module(&python, "convert_to_quant")
-        || Out { log: &mut log, control: None }.pip(&python, &["--upgrade", CTQ]);
+    let toml = dir.join("pixi.toml");
+    let ctq_ok = !toml.is_file() || {
+        let mut out = Out { log: &mut log, control: None };
+        let manifest_path = toml.to_string_lossy().into_owned();
+        find_pixi(&mut out, &dir)
+            .is_ok_and(|pixi| out.run(&pixi, &["update", "--manifest-path", &manifest_path, "convert-to-quant"]))
+    };
     let mut ctx = llamacpp::Ctx { log: &mut log, control: None };
     let llama_ok = llamacpp::update(&dir.join("llama.cpp"), &mut ctx).is_ok();
     if !ctq_ok || !llama_ok {
@@ -236,5 +247,13 @@ mod tests {
         assert_eq!(wheel_tag((11, 0)), "cu118");
         assert_eq!(parse_cuda_version("Driver Version: 596.2   CUDA UMD Version: 13.2 |"), Some((13, 2)));
         assert_eq!(parse_cuda_version("no gpu"), None);
+    }
+
+    #[test]
+    fn manifest_follows_platform_and_driver() {
+        let windows = manifest("win-64", "cu130", true);
+        assert!(windows.contains("whl/cu130") && windows.contains("triton-windows") && windows.contains("git ="));
+        let mac = manifest("osx-arm64", "pypi", false);
+        assert!(!mac.contains("index =") && !mac.contains("triton") && mac.contains("main.tar.gz"));
     }
 }

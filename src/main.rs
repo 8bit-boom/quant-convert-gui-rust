@@ -19,7 +19,7 @@ USAGE:
   quant-convert-gui compare REF.gguf CAND.gguf... [--imatrix F] [--sample-rows 48] [--top 8] [--json OUT]
   quant-convert-gui gpu-check                  test this machine's GPU: same output as the CPU, and how fast
   quant-convert-gui modelfile MODEL.gguf [-o Modelfile] [--name N] [--num-ctx 32768]
-  quant-convert-gui setup                      create .venv with PyTorch and ctq (for FP8/INT8/NVFP4)
+  quant-convert-gui setup                      install PyTorch and ctq with pixi (for FP8/INT8/NVFP4)
   quant-convert-gui update                     upgrade ctq and llama.cpp, if they are set up
 
 --device auto|gpu|cpu (or QUANT_GUI_DEVICE) picks where this app's own encoders run.

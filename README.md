@@ -10,19 +10,20 @@ binary that serves its own web page.
 
 ## Install
 
-You need [Rust](https://rustup.rs). Python 3.10+ is only needed for the formats
-`ctq` writes and for the LLM tab.
+You need [Rust](https://rustup.rs). Python is only needed for the formats `ctq`
+writes and for the LLM tab, and setup installs it for you.
 
 ```bash
 ./install.sh        # Windows: install.bat
 ```
 
-The **Install everything missing** button on the Environment tab does the same
-Python setup from the page.
-
-That builds the app, creates `.venv` with PyTorch (matched to your NVIDIA driver)
-and [`ctq`](https://github.com/8bit-boom/convert_to_quant), and starts it at
-<http://127.0.0.1:7860>. Later: `./run.sh` to start, `./update.sh` to update.
+That builds the app, uses [pixi](https://pixi.sh) to install Python, PyTorch
+(matched to your NVIDIA driver) and
+[`ctq`](https://github.com/8bit-boom/convert_to_quant) into `.pixi` in the app's
+folder, and starts it at <http://127.0.0.1:7860>. pixi is downloaded from its
+GitHub releases if you don't have it, and no installed Python is needed. The
+**Install everything missing** button on the Environment tab does the same from
+the page. Later: `./run.sh` to start, `./update.sh` to update.
 
 To build only:
 
@@ -75,7 +76,7 @@ What the other tools do:
 quant-convert-gui [--host H] [--port P] [--no-browser]   # opens the page in your browser
 quant-convert-gui gpu-check        # test the GPU kernels
 quant-convert-gui --device cpu ... # auto (default), gpu or cpu; or QUANT_GUI_DEVICE
-quant-convert-gui setup            # create .venv with PyTorch and ctq
+quant-convert-gui setup            # install PyTorch and ctq with pixi
 quant-convert-gui update           # upgrade ctq and llama.cpp, if set up
 quant-convert-gui krea2 --src S.safetensors --dst D.gguf --quant q8_0
 quant-convert-gui krea2 --src S.safetensors --analyze plan.json
@@ -86,7 +87,8 @@ quant-convert-gui modelfile MODEL.gguf
 
 Files (`downloads/`, `converted/`, `checkpoints/`, `llama.cpp/`, …) are kept in
 the current directory, or in `QUANT_GUI_HOME`. `QUANT_GUI_PYTHON` picks the
-Python that runs `ctq`.
+Python that runs `ctq`, and `QUANT_GUI_TORCH` (`cu130`, `cu128`, ..., `cpu`,
+`pypi`) the PyTorch that setup installs.
 
 ## Security
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the app, set up ctq (needs Python 3.10+), then start it.
+# Build the app, set up ctq (with pixi), then start it.
 set -e
 cd "$(dirname "$0")"
 
