@@ -479,10 +479,10 @@ fn encode(enc: &Grouped, row: &mut [f32], packed: &mut [u8], s_rel: &mut [u8]) -
         for i in 0..16 {
             wanted[i] = group[i] / s_channel;
         }
-        // uniform levels also try the two neighbouring e4m3 scales
-        let candidates = [base, base.wrapping_sub(1).max(1), base.saturating_add(1).min(0x7E)];
+        // uniform levels also try neighbouring e4m3 scales
+        let candidates = scale_candidates(base);
         let (mut best, mut best_index) = (0f32, [0i32; 16]);
-        for (ci, &candidate) in candidates[..if uniform { 3 } else { 1 }].iter().enumerate() {
+        for (ci, &candidate) in candidates[..candidate_count(enc.bits, uniform)].iter().enumerate() {
             let s = crate::checkpoint_file::fp8_e4m3fn(candidate);
             for (l, &t) in levels.iter_mut().zip(table) {
                 *l = (t * s).round_ties_even().clamp(-127.0, 127.0);
@@ -506,6 +506,28 @@ fn encode(enc: &Grouped, row: &mut [f32], packed: &mut [u8], s_rel: &mut [u8]) -
         pack_group(&q, enc.bits, gi, k, packed);
     }
     s_channel
+}
+
+/// e4m3 codes around `base`, nearest first, so that ties keep the closer scale.
+fn scale_candidates(base: u8) -> [u8; 9] {
+    std::array::from_fn(|i| {
+        let step = i.div_ceil(2) as u8;
+        if i % 2 == 1 {
+            base.saturating_sub(step).max(1)
+        } else {
+            base.saturating_add(step).min(0x7E)
+        }
+    })
+}
+
+/// How many of them to try: W6A8 searches four codes each way, W5A8 one (as
+/// comfy-kitchen does), and the codebook formats only the fitted scale.
+fn candidate_count(bits: u32, uniform: bool) -> usize {
+    match (uniform, bits) {
+        (false, _) => 1,
+        (true, 6) => 9,
+        (true, _) => 3,
+    }
 }
 
 /// Bit planes: 4 = nibbles; 5 and 6 = nibbles + 1- or 2-bit plane;
@@ -615,9 +637,9 @@ mod tests {
             for (t, &v) in target.iter_mut().zip(g) {
                 *t = v / s_channel;
             }
-            // uniform levels also try the two neighbouring e4m3 scales
-            let candidates = [base, base.wrapping_sub(1).max(1), base.saturating_add(1).min(0x7E)];
-            let n_candidates = if uniform { 3 } else { 1 };
+            // uniform levels also try neighbouring e4m3 scales
+            let candidates = scale_candidates(base);
+            let n_candidates = candidate_count(enc.bits, uniform);
             let mut best_err = f32::INFINITY;
             for (ci, &cand) in candidates[..n_candidates].iter().enumerate() {
                 let s = crate::checkpoint_file::fp8_e4m3fn(cand);

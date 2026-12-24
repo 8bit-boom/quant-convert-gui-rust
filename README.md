@@ -152,7 +152,10 @@ The web UI was driven in Chromium on Linux, including real `ctq` 1.4.2 (on the
 CPU) and a llama.cpp build on a tiny model.
 
 Built-in W6A8 was compared with `ctq` on a small test model: the same weight
-codes and group scales, row scales equal to within 0.00005%. Unlike `ctq` it
+codes and group scales except for about one value in 100,000 (float rounding),
+row scales equal to within 0.0001%. Both try four e4m3 group scales either side
+of the fitted one, which lowered weight error by about 2.7% in that test
+compared with trying one, as ComfyUI's own quantizer does. Unlike `ctq` it
 leaves biases as they were (`ctq` adjusts them from random calibration inputs)
 and keeps all-zero layers zero. Its output has not been loaded in ComfyUI yet.
 

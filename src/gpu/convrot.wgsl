@@ -156,9 +156,18 @@ fn e4m3_value(c: u32) -> f32 {
     let rows = params.count / params.k;
     let s_channel = row_scale[id.x / params.k];
     let base_code = e4m3(row_scale[rows + id.x] / s_channel);
-    var cand = array<u32, 3>(base_code, max(base_code - 1u, 1u), min(base_code + 1u, 0x7eu));
+    // as scale_candidates and candidate_count in convrot.rs (63 levels = W6A8)
+    var cand: array<u32, 9>;
+    cand[0] = base_code;
+    for (var step = 1u; step <= 4u; step++) {
+        cand[2u * step - 1u] = u32(max(i32(base_code) - i32(step), 1));
+        cand[2u * step] = min(base_code + step, 0x7eu);
+    }
     var n = 1u;
-    if (params.uniform_levels == 1u) { n = 3u; }
+    if (params.uniform_levels == 1u) {
+        n = 3u;
+        if (params.levels == 63u) { n = 9u; }
+    }
     var target_: array<f32, 16>;
     for (var i = 0u; i < 16u; i++) { target_[i] = src[base + i] / s_channel; }
     var best = 0.0;
