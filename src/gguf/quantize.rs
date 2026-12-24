@@ -77,6 +77,7 @@ fn min_max(x: &[f32]) -> (f32, f32) {
 fn q4_1(x: &[f32], out: &mut [u8]) {
     let (min, max) = min_max(x);
     let d = (max - min) / 15.0;
+    let d = if d == 0.0 { 0.0 } else { d }; // never -0
     let id = if d == 0.0 { 0.0 } else { 1.0 / d };
     let q = |v: f32| ((v - min) * id + 0.5).trunc().clamp(0.0, 15.0) as u8;
     out[..2].copy_from_slice(&f16_bytes(d));
@@ -114,6 +115,7 @@ fn q5_0(x: &[f32], out: &mut [u8]) {
 fn q5_1(x: &[f32], out: &mut [u8]) {
     let (min, max) = min_max(x);
     let d = (max - min) / 31.0;
+    let d = if d == 0.0 { 0.0 } else { d }; // never -0
     let id = if d == 0.0 { 0.0 } else { 1.0 / d };
     let mut q = [0u8; 32];
     for i in 0..32 {

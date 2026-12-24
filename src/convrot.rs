@@ -36,9 +36,20 @@ fn absmax(row: &[f32]) -> f32 {
     row.iter().fold(0.0f32, |a, &v| a.max(v.abs()))
 }
 
+/// The stored row scales, from a row's largest magnitude.
+pub(crate) fn int8_scale(largest: f32) -> f32 {
+    (largest / 127.0).max(1e-30)
+}
+pub(crate) fn int4_scale(largest: f32) -> f32 {
+    largest.max(1e-10) / 7.0
+}
+pub(crate) fn channel_scale(largest: f32) -> f32 {
+    (largest / 127.0).max(1e-8)
+}
+
 /// Per-row INT8 ("int8_tensorwise" per channel): codes and scale.
 pub fn int8_row(row: &[f32], codes: &mut [u8]) -> f32 {
-    let scale = (absmax(row) / 127.0).max(1e-30);
+    let scale = int8_scale(absmax(row));
     let math = if scale == 0.0 { f32::MIN_POSITIVE } else { scale };
     for (c, &v) in codes.iter_mut().zip(row) {
         *c = (v / math).round_ties_even().clamp(-128.0, 127.0) as i8 as u8;
@@ -49,7 +60,7 @@ pub fn int8_row(row: &[f32], codes: &mut [u8]) -> f32 {
 /// ConvRot W4A4: rotate, then signed INT4 in [-7, 7] packed low nibble first.
 pub fn int4_row(row: &mut [f32], packed: &mut [u8]) -> f32 {
     rotate_row(row);
-    let scale = absmax(row).max(1e-10) / 7.0;
+    let scale = int4_scale(absmax(row));
     for (p, pair) in packed.iter_mut().zip(row.chunks_exact(2)) {
         let q = |v: f32| (v / scale).round_ties_even().clamp(-7.0, 7.0) as i8 as u8 & 0x0F;
         *p = q(pair[0]) | (q(pair[1]) << 4);
@@ -281,7 +292,7 @@ impl Grouped<'_> {
                 shifted_max = shifted_max.max((table[c] * scale).abs());
             }
         }
-        let s_channel = (shifted_max / 127.0).max(1e-8);
+        let s_channel = channel_scale(shifted_max);
         let mut levels = vec![0f32; table.len()];
         let mut target = [0f32; GROUP_SIZE];
         let mut idx = [0usize; GROUP_SIZE];

@@ -8,6 +8,8 @@
 
 mod check;
 
+use crate::convrot;
+
 pub use check::{check, VALUES};
 
 use std::collections::HashMap;
@@ -272,26 +274,27 @@ fn rotate(gpu: &Gpu, rows: &[f32]) -> Option<wgpu::Buffer> {
     Some(out)
 }
 
-/// Row scales, then codes packed into words.
+/// Row scales (from each row's largest magnitude), then codes packed into words.
 fn scale_and_code(
     gpu: &Gpu,
     src: &wgpu::Buffer,
     values: usize,
     k: usize,
-    entries: (&'static str, &'static str),
-    per_word: usize,
+    scale: fn(f32) -> f32,
+    codes: (&'static str, usize),
 ) -> Option<(Vec<u32>, Vec<f32>)> {
     let rows = values / k;
-    let words = values.div_ceil(per_word);
-    let (scales, codes) = (gpu.storage(rows * 4), gpu.storage(words * 4));
-    let scale_params = gpu.params([rows as u32, k as u32, 0, 0]);
-    let code_params = gpu.params([words as u32, k as u32, 0, 0]);
-    let passes = [
-        Pass { entry: entries.0, bindings: &[(0, src), (2, &scale_params), (3, &scales)], count: rows },
-        Pass { entry: entries.1, bindings: &[(0, src), (1, &codes), (2, &code_params), (4, &scales)], count: words },
-    ];
-    let mut result = gpu.run(&gpu.convrot, &passes, &[(&codes, words * 4), (&scales, rows * 4)])?;
-    let scales = result.pop()?.into_iter().map(f32::from_bits).collect();
+    let words = values.div_ceil(codes.1);
+    let largest = gpu.storage(rows * 4);
+    let params = gpu.params([rows as u32, k as u32, 0, 0]);
+    let pass = [Pass { entry: "row_max", bindings: &[(0, src), (2, &params), (3, &largest)], count: rows }];
+    let result = gpu.run(&gpu.convrot, &pass, &[(&largest, rows * 4)])?;
+    let scales: Vec<f32> = result[0].iter().map(|&v| scale(f32::from_bits(v))).collect();
+    let (divisors, out) = (gpu.floats(&scales), gpu.storage(words * 4));
+    let params = gpu.params([words as u32, k as u32, 0, 0]);
+    let bindings = [(0, src), (1, &out), (2, &params), (4, &divisors)];
+    let pass = [Pass { entry: codes.0, bindings: &bindings, count: words }];
+    let mut result = gpu.run(&gpu.convrot, &pass, &[(&out, words * 4)])?;
     Some((result.pop()?, scales))
 }
 
@@ -304,7 +307,7 @@ pub(crate) fn int8_rows(w: &[f32], k: usize) -> Option<(Vec<u8>, Vec<f32>)> {
     let (mut codes, mut scales) = (Vec::with_capacity(w.len()), Vec::with_capacity(w.len() / k));
     for chunk in row_batches(w, k) {
         let src = gpu.floats(chunk);
-        let (words, s) = scale_and_code(gpu, &src, chunk.len(), k, ("int8_scale", "int8_codes"), 4)?;
+        let (words, s) = scale_and_code(gpu, &src, chunk.len(), k, convrot::int8_scale, ("int8_codes", 4))?;
         codes.extend_from_slice(&bytemuck::cast_slice::<u32, u8>(&words)[..chunk.len()]);
         scales.extend(s);
     }
@@ -320,7 +323,7 @@ pub(crate) fn int4_rows(w: &[f32], k: usize) -> Option<(Vec<u8>, Vec<f32>)> {
     let (mut packed, mut scales) = (Vec::with_capacity(w.len() / 2), Vec::with_capacity(w.len() / k));
     for chunk in row_batches(w, k) {
         let rotated = rotate(gpu, chunk)?;
-        let (words, s) = scale_and_code(gpu, &rotated, chunk.len(), k, ("int4_scale", "int4_codes"), 8)?;
+        let (words, s) = scale_and_code(gpu, &rotated, chunk.len(), k, convrot::int4_scale, ("int4_codes", 8))?;
         packed.extend_from_slice(bytemuck::cast_slice(&words));
         scales.extend(s);
     }
@@ -360,8 +363,8 @@ pub(crate) fn grouped_rows(w: &[f32], k: usize, codebook: Option<&[f32]>) -> Opt
             [Pass { entry: "fit", bindings: &[(0, &rotated), (2, &params), (3, &fitted), (5, &table)], count: groups }];
         let fit = gpu.run(&gpu.convrot, &pass, &[(&fitted, groups * 8)])?;
         let pass = [Pass { entry: "channel", bindings: &[(0, &fitted), (2, &row_params), (3, &channel)], count: rows }];
-        let mut s_channel: Vec<f32> =
-            gpu.run(&gpu.convrot, &pass, &[(&channel, rows * 4)])?[0].iter().map(|&v| f32::from_bits(v)).collect();
+        let largest = gpu.run(&gpu.convrot, &pass, &[(&channel, rows * 4)])?;
+        let mut s_channel: Vec<f32> = largest[0].iter().map(|&v| convrot::channel_scale(f32::from_bits(v))).collect();
         // `codes` reads both from one buffer: s_channel, then the group scales
         let mut scales = s_channel.clone();
         scales.extend(fit[0][..groups].iter().map(|&v| f32::from_bits(v)));

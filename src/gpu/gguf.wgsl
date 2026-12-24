@@ -48,6 +48,28 @@ fn put_f16(at: u32, v: f32) {
     put(at, b);
     put(at + 1u, b >> 8u);
 }
+// a / n for a stored scale (a >= 0, 1 < n <= 127), rounded to nearest even in
+// integer arithmetic: a shader's own division need not be exact
+fn divide(a: f32, n: u32) -> f32 {
+    let b = bitcast<u32>(a);
+    let exp = (b >> 23u) & 0xffu;
+    if ((b & 0x7fffffffu) == 0u) { return 0.0; }
+    if (exp == 0u) { return a / f32(n); }
+    let m = ((b & 0x007fffffu) | 0x00800000u) << 8u;
+    let q = m / n;   // at least 2^24
+    let k = 8u - countLeadingZeros(q);
+    var mant = q >> k;
+    let rem = q & ((1u << k) - 1u);
+    let half_ = 1u << (k - 1u);
+    if (rem > half_ || (rem == half_ && (m % n != 0u || (mant & 1u) == 1u))) { mant += 1u; }
+    var e = i32(exp + k) - 8;
+    if (mant == 0x01000000u) {
+        mant >>= 1u;
+        e += 1;
+    }
+    if (e <= 0) { return a / f32(n); }
+    return bitcast<f32>((u32(e) << 23u) | (mant & 0x007fffffu));
+}
 // a block's minimum: -0.0 is stored as +0.0, tested on the bits
 fn put_min(v: f32) {
     if (bitcast<u32>(v) != 0x80000000u) { put_f16(2u, v); }
@@ -91,7 +113,7 @@ fn q4_0() {
 
 fn q4_1() {
     let mm = min_max(0u, 32u);
-    let d = (mm.y - mm.x) / 15.0;
+    let d = divide(mm.y - mm.x, 15u);
     let inv = inverse(d);
     put_f16(0u, d);
     put_min(mm.x);
@@ -118,7 +140,7 @@ fn q5_0() {
 
 fn q5_1() {
     let mm = min_max(0u, 32u);
-    let d = (mm.y - mm.x) / 31.0;
+    let d = divide(mm.y - mm.x, 31u);
     let inv = inverse(d);
     for (var i = 0u; i < 32u; i++) { L[i] = i32(clamp(trunc((x[i] - mm.x) * inv + 0.5), 0.0, 31.0)); }
     put_f16(0u, d);
@@ -129,7 +151,7 @@ fn q5_1() {
 fn q8_0() {
     var amax = 0.0;
     for (var i = 0u; i < 32u; i++) { amax = max(amax, abs(x[i])); }
-    let d = amax / 127.0;
+    let d = divide(amax, 127u);
     let inv = inverse(d);
     put_f16(0u, d);
     for (var i = 0u; i < 32u; i++) {
@@ -328,13 +350,13 @@ fn q2_k() {
     if (max_scale > 0.0) {
         let isc = 15.0 / max_scale;
         for (var j = 0u; j < 16u; j++) { sc[j] = u32(i32(round(isc * scales[j]))) & 0xffu; }
-        d = max_scale / 15.0;
+        d = divide(max_scale, 15u);
     }
     var dmin = 0.0;
     if (max_min > 0.0) {
         let imn = 15.0 / max_min;
         for (var j = 0u; j < 16u; j++) { sc[j] |= (u32(i32(round(imn * mins[j]))) << 4u) & 0xffu; }
-        dmin = max_min / 15.0;
+        dmin = divide(max_min, 15u);
     }
     let d16 = via_f16(d);
     let dm16 = via_f16(dmin);
@@ -436,8 +458,8 @@ fn q45_k(five: bool) {
             k4[j] |= u32((m >> 4u) << 6u) & 0xffu;
         }
     }
-    let d = max_scale / 63.0;
-    let dmin = max_min / 63.0;
+    let d = divide(max_scale, 63u);
+    let dmin = divide(max_min, 63u);
     put_f16(0u, d);
     put_f16(2u, dmin);
     for (var j = 0u; j < 12u; j++) { put(4u + j, k4[j]); }

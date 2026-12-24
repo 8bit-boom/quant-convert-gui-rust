@@ -39,8 +39,9 @@ fn row_absmax(row: u32) -> f32 {
     return m;
 }
 
-@compute @workgroup_size(64) fn int8_scale(@builtin(global_invocation_id) id: vec3<u32>) {
-    if (id.x < params.count) { fdst[id.x] = max(row_absmax(id.x) / 127.0, 1e-30); }
+// Stored scales are divided on the CPU: a shader's division need not be exact.
+@compute @workgroup_size(64) fn row_max(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x < params.count) { fdst[id.x] = row_absmax(id.x); }
 }
 
 // count words of four INT8 codes
@@ -54,10 +55,6 @@ fn row_absmax(row: u32) -> f32 {
         word |= (u32(c) & 0xffu) << (8u * j);
     }
     dst[id.x] = word;
-}
-
-@compute @workgroup_size(64) fn int4_scale(@builtin(global_invocation_id) id: vec3<u32>) {
-    if (id.x < params.count) { fdst[id.x] = max(row_absmax(id.x), 1e-10) / 7.0; }
 }
 
 // count words of eight INT4 codes (the row width is a multiple of 8)
@@ -121,12 +118,12 @@ fn assign(v: f32) -> u32 {
     fdst[params.count + id.x] = shifted;
 }
 
-// s_channel per row; src = the second half of fit's output, k = groups per row
+// largest magnitude per row (s_channel before its division); src = the second half of fit's output, k = groups per row
 @compute @workgroup_size(64) fn channel(@builtin(global_invocation_id) id: vec3<u32>) {
     if (id.x >= params.count) { return; }
     var m = 0.0;
     for (var i = 0u; i < params.k; i++) { m = max(m, src[params.count * params.k + id.x * params.k + i]); }
-    fdst[id.x] = max(m / 127.0, 1e-8);
+    fdst[id.x] = m;
 }
 
 fn e4m3(v: f32) -> u32 {
