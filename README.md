@@ -54,7 +54,8 @@ a usable GPU, or if it fails, they run on the CPU.
 ./target/release/quant-convert-gui gpu-check
 ```
 
-It checks each kernel's output against the CPU code and times both. A faster
+It compares each kernel with the CPU code and times both. If bytes differ (GPUs
+round differently), it checks that the error against the weights is no worse. A faster
 card does not guarantee a faster conversion: the cheap types (Q4_0–Q8_0, INT8,
 INT4) spend much of their time moving data to and from the GPU. If the test
 shows the CPU winning, untick "Use the GPU" or pass `--device cpu`.
@@ -122,8 +123,10 @@ converter and analyzer, GGUF comparison, and INT4 / W3A8–W5A8.
 The web UI was driven in Chromium on Linux, including real `ctq` 1.4.2 (on the
 CPU) and a llama.cpp build on a tiny model.
 
-The GPU kernels were checked against the CPU code on a software Vulkan driver,
-where their output is identical. Real drivers may round differently.
+The GPU kernels are checked against the CPU code in CI. On a software Vulkan
+driver their output is identical. On DirectX 12 (software) and Metal (a virtual
+Apple GPU) some bytes differ because those drivers round differently; the test
+compares the quantization error of both to tell that apart from a fault.
 
 **Not tested:** any physical GPU (including speed), real-size models, running the
 app on Windows and macOS, Hugging Face downloads, the `setup` command, and
