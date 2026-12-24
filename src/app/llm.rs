@@ -648,9 +648,10 @@ fn tune(app: &App, job: &Job, form: &Form, t: Tune) -> Result<String, String> {
         return Err(format!("Size budget must be a positive number of GB, got {:?}.", t.budget_gb));
     }
     let mode = if t.k_ladder { "K-ladder" } else { "legacy" };
+    job.line(format!("Encoders: {}", crate::gpu::describe()));
     job.log(format!(
         "Smart per-tensor tuning: {model}\n  imatrix: {imatrix}\n{family_note}  mode: {mode}   budget: {:.2} GB\n\n\
-         Stage 1 - imatrix-weighted sensitivity ranking (CPU-bound)...\n",
+         Stage 1 - imatrix-weighted sensitivity ranking...\n",
         budget / 1e9
     ));
     let scores = sq::score_model(Path::new(&model), Path::new(&imatrix), &mut |m| job.line(m))

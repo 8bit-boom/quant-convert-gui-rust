@@ -321,11 +321,11 @@ impl Grouped<'_> {
 }
 
 /// Bit planes: 4 = nibbles; 5 = nibbles + 1-bit plane; 3 = 2-bit + 1-bit planes.
-fn pack_codes(codes: &[usize], bits: u32, out: &mut [u8]) {
+pub(crate) fn pack_codes<T: Copy + Into<usize>>(codes: &[T], bits: u32, out: &mut [u8]) {
     out.fill(0);
     let k = codes.len();
     for (c, &v) in codes.iter().enumerate() {
-        let v = v as u8;
+        let v = v.into() as u8;
         match bits {
             3 => {
                 out[c / 4] |= (v & 3) << (2 * (c % 4));

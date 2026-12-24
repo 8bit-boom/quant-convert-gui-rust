@@ -4,6 +4,7 @@
 use crate::checkpoint_file::{Checkpoint as Input, TensorRef};
 use crate::checkpoints::Checkpoint;
 use crate::convrot::{self, CONVROT_GROUPSIZE, GROUP_SIZE, INT4_QUANT_GROUPSIZE};
+use crate::gpu;
 use crate::presets::model_filters;
 use crate::run_control::RunControl;
 use crate::util::{compile_regex, re_search};
@@ -95,12 +96,15 @@ fn base_key(key: &str) -> &str {
 }
 
 fn encode_int4(w: &[f32], n: usize, k: usize, key: &str) -> (Vec<Out>, Value) {
-    let mut packed = vec![0u8; n * k / 2];
-    let scales: Vec<f32> = w
-        .par_chunks(k)
-        .zip(packed.par_chunks_mut(k / 2))
-        .map(|(row, p)| convrot::int4_row(&mut row.to_vec(), p))
-        .collect();
+    let (packed, scales) = gpu::int4_rows(w, k).unwrap_or_else(|| {
+        let mut packed = vec![0u8; n * k / 2];
+        let scales = w
+            .par_chunks(k)
+            .zip(packed.par_chunks_mut(k / 2))
+            .map(|(row, p)| convrot::int4_row(&mut row.to_vec(), p))
+            .collect();
+        (packed, scales)
+    });
     let tensors = vec![
         out(key, Dtype::I8, vec![n, k / 2], packed),
         out(format!("{key}_scale"), Dtype::F32, vec![n], le(&scales)),
@@ -114,14 +118,26 @@ fn encode_grouped(w: &[f32], n: usize, k: usize, key: &str, bits: u32, format: &
     let enc = convrot::Grouped { bits, codebook: codebook.as_deref() };
     let groups = k / GROUP_SIZE;
     let width = enc.packed_row_bytes(k);
-    let mut packed = vec![0u8; n * width];
-    let mut s_rel = vec![0u8; n * groups];
-    let s_channel: Vec<f32> = w
-        .par_chunks(k)
-        .zip(packed.par_chunks_mut(width))
-        .zip(s_rel.par_chunks_mut(groups))
-        .map(|((row, p), s)| enc.encode_row(&mut row.to_vec(), p, s))
-        .collect();
+    let (packed, s_rel, s_channel) = match gpu::grouped_rows(w, k, codebook.as_deref()) {
+        Some(found) => {
+            let mut packed = vec![0u8; n * width];
+            for (codes, p) in found.codes.chunks(k).zip(packed.chunks_mut(width)) {
+                convrot::pack_codes(codes, bits, p);
+            }
+            (packed, found.s_rel, found.s_channel)
+        }
+        None => {
+            let mut packed = vec![0u8; n * width];
+            let mut s_rel = vec![0u8; n * groups];
+            let s_channel: Vec<f32> = w
+                .par_chunks(k)
+                .zip(packed.par_chunks_mut(width))
+                .zip(s_rel.par_chunks_mut(groups))
+                .map(|((row, p), s)| enc.encode_row(&mut row.to_vec(), p, s))
+                .collect();
+            (packed, s_rel, s_channel)
+        }
+    };
     let base = base_key(key);
     let config = json!({"format": format, "group_size": GROUP_SIZE, "convrot_groupsize": CONVROT_GROUPSIZE});
     let config_bytes = python_json(&config).into_bytes();
@@ -138,9 +154,11 @@ fn encode_grouped(w: &[f32], n: usize, k: usize, key: &str, bits: u32, format: &
 }
 
 fn encode_int8(w: &[f32], n: usize, k: usize, key: &str) -> (Vec<Out>, Value) {
-    let mut codes = vec![0u8; n * k];
-    let scales: Vec<f32> =
-        w.par_chunks(k).zip(codes.par_chunks_mut(k)).map(|(row, c)| convrot::int8_row(row, c)).collect();
+    let (codes, scales) = gpu::int8_rows(w, k).unwrap_or_else(|| {
+        let mut codes = vec![0u8; n * k];
+        let scales = w.par_chunks(k).zip(codes.par_chunks_mut(k)).map(|(row, c)| convrot::int8_row(row, c)).collect();
+        (codes, scales)
+    });
     let tensors =
         vec![out(key, Dtype::I8, vec![n, k], codes), out(format!("{key}_scale"), Dtype::F32, vec![n, 1], le(&scales))];
     (tensors, json!({"format": "int8_tensorwise"}))

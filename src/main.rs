@@ -1,7 +1,7 @@
 //! `quant-convert-gui` serves the web UI; subcommands run the command-line tools.
 
 use quant_convert_gui::app::{server, App};
-use quant_convert_gui::{compare_gguf, kquant_plan, krea2, ollama, setup, util};
+use quant_convert_gui::{compare_gguf, gpu, kquant_plan, krea2, ollama, setup, ui_settings, util};
 use std::collections::HashMap;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
@@ -17,10 +17,12 @@ USAGE:
                           [--floor q2_k] [--ceiling q8_0] [--sample-rows 128]
   quant-convert-gui krea2-plan MODEL.gguf [--target-bpw 4.0] [-o TYPES.txt]
   quant-convert-gui compare REF.gguf CAND.gguf... [--imatrix F] [--sample-rows 48] [--top 8] [--json OUT]
+  quant-convert-gui gpu-check                  test this machine's GPU: same output as the CPU, and how fast
   quant-convert-gui modelfile MODEL.gguf [-o Modelfile] [--name N] [--num-ctx 32768]
   quant-convert-gui setup                      create .venv with PyTorch and ctq (for FP8/INT8/NVFP4)
   quant-convert-gui update                     upgrade ctq and llama.cpp, if they are set up
 
+--device auto|gpu|cpu (or QUANT_GUI_DEVICE) picks where this app's own encoders run.
 Files are kept in the current directory, or in QUANT_GUI_HOME.
 ";
 
@@ -185,8 +187,32 @@ fn modelfile_command(args: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Take `--device X` out of the arguments; else `QUANT_GUI_DEVICE`.
+fn device_option(args: &mut Vec<String>) -> anyhow::Result<Option<gpu::Device>> {
+    let value = match args.iter().position(|a| a == "--device") {
+        Some(i) => {
+            anyhow::ensure!(i + 1 < args.len(), "--device needs a value");
+            Some(args.drain(i..i + 2).nth(1).expect("two elements"))
+        }
+        None => std::env::var("QUANT_GUI_DEVICE").ok().filter(|v| !v.is_empty()),
+    };
+    value
+        .map(|v| gpu::Device::parse(&v).ok_or_else(|| anyhow::anyhow!("device must be auto, gpu or cpu, not {v:?}")))
+        .transpose()
+}
+
+fn gpu_check() -> anyhow::Result<()> {
+    gpu::check(gpu::VALUES, &mut print).map(drop).map_err(anyhow::Error::msg)
+}
+
 fn main() -> anyhow::Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let device = device_option(&mut args)?;
+    let saved_off =
+        || ui_settings::load_settings(&util::app_dir()).get("use_gpu").and_then(|v| v.as_bool()) == Some(false);
+    if let Some(device) = device.or_else(|| saved_off().then_some(gpu::Device::Cpu)) {
+        gpu::set_device(device);
+    }
     let rest = args.get(1..).unwrap_or_default();
     match args.first().map(String::as_str) {
         Some("-h" | "--help" | "help") => {
@@ -202,6 +228,7 @@ fn main() -> anyhow::Result<()> {
         Some("compare") => compare_command(rest),
         Some("modelfile") => modelfile_command(rest),
         Some("setup") => setup::setup(),
+        Some("gpu-check") => gpu_check(),
         Some("update") => setup::update(),
         _ => serve(&args),
     }

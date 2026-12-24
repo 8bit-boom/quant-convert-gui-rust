@@ -36,15 +36,41 @@ cargo build --release
 | Output | Done by |
 |---|---|
 | FP8, INT8, INT8 ConvRot, W6A8, NVFP4, MXFP8, INT4 (every layer) | `ctq`, run as a subprocess |
-| INT4 (layers picked by regex), W3A8, W4A8, W5A8 | this app, on the CPU |
-| Image / video GGUF, Krea 2 GGUF | this app, on the CPU |
+| INT4 (layers picked by regex), W3A8, W4A8, W5A8 | this app, on the GPU or CPU |
+| Image / video GGUF, Krea 2 GGUF | this app, on the GPU or CPU |
 | LLM → GGUF, importance matrices, quantizing, perplexity | llama.cpp (the app clones and builds it) |
 | GGUF inspector, metadata editor, comparison, Modelfile | this app |
+
+## GPU
+
+The app's own encoders (INT4, W3A8–W5A8, INT8 rows, and the GGUF types Q4_0 to
+Q8_0 and Q2_K to Q6_K) run as compute shaders through `wgpu`: Vulkan, Metal or
+DirectX 12, so NVIDIA, AMD, Intel and Apple GPUs, with no CUDA toolkit. Without
+a usable GPU, or if it fails, they run on the CPU.
+
+**Test your GPU** with the button on the Environment tab, or:
+
+```bash
+./target/release/quant-convert-gui gpu-check
+```
+
+It checks each kernel's output against the CPU code and times both. A faster
+card does not guarantee a faster conversion: the cheap types (Q4_0–Q8_0, INT8,
+INT4) spend much of their time moving data to and from the GPU. If the test
+shows the CPU winning, untick "Use the GPU" or pass `--device cpu`.
+
+What the other tools do:
+
+- `ctq` uses CUDA through PyTorch.
+- llama.cpp is built with CUDA when an NVIDIA GPU and the CUDA toolkit are found
+  (Metal on macOS). `llama-quantize` itself only runs on the CPU.
 
 ## Command line
 
 ```text
 quant-convert-gui [--host H] [--port P]
+quant-convert-gui gpu-check        # test the GPU kernels
+quant-convert-gui --device cpu ... # auto (default), gpu or cpu; or QUANT_GUI_DEVICE
 quant-convert-gui setup            # create .venv with PyTorch and ctq
 quant-convert-gui update           # upgrade ctq and llama.cpp, if set up
 quant-convert-gui krea2 --src S.safetensors --dst D.gguf --quant q8_0
@@ -70,8 +96,8 @@ network you don't trust.
 
 ## Differences from the Python version
 
-- INT4, W3A8–W5A8 and GGUF encoding run on the CPU. The "Device override" box
-  only affects `ctq`, and the Triton GPU Q8_0 path is not ported.
+- INT4, W3A8–W5A8 and GGUF encoding use the GPU through `wgpu` rather than
+  PyTorch or Triton. The "Device override" box only affects `ctq`.
 - INT4 and W3A8–W5A8 are reimplemented rather than calling `comfy-kitchen`.
   On the test tensors the integer codes matched, except for a few rounding ties
   in W3A8/W4A8, and scales differed by about one part in a million.
@@ -96,6 +122,9 @@ converter and analyzer, GGUF comparison, and INT4 / W3A8–W5A8.
 The web UI was driven in Chromium on Linux, including real `ctq` 1.4.2 (on the
 CPU) and a llama.cpp build on a tiny model.
 
-**Not tested:** anything on a GPU, real-size models, Windows and macOS, Hugging
-Face downloads, the `setup` command, and `ctq`'s own stop/resume checkpoints
-(only against a stand-in).
+The GPU kernels were checked against the CPU code on a software Vulkan driver,
+where their output is identical. Real drivers may round differently.
+
+**Not tested:** any physical GPU (including speed), real-size models, running the
+app on Windows and macOS, Hugging Face downloads, the `setup` command, and
+`ctq`'s own stop/resume checkpoints (only against a stand-in).

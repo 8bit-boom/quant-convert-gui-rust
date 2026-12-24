@@ -14,5 +14,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
+      # a software Vulkan driver, so the compute shaders are tested on Linux too
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - run: cargo fmt --check
       - run: cargo test --release
+      - run: cargo run --release -- --device gpu gpu-check
+        continue-on-error: true

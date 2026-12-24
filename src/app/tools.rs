@@ -50,6 +50,7 @@ pub fn image_convert(app: &App, job: &Job, form: &Form) -> Result<(), String> {
     let quant = form.or("img_quant", "q8_0");
     let dst = PathBuf::from(app.output_path(&form.s("img_dst_name"), "krea2_q8_0.gguf"));
     let request = krea2::Convert { src: &src, dst: &dst, quant: &quant, arch: "krea2", plan: plan.as_ref() };
+    job.line(format!("Encoders: {}", crate::gpu::describe()));
     krea2::convert(&request, &|| job.stopped(), &mut |l| job.log(l)).map_err(|e| format!("{e:#}"))?;
     app.result(job, &dst);
     Ok(())
@@ -68,6 +69,7 @@ pub fn image_analyze(app: &App, job: &Job, form: &Form) -> Result<(), String> {
         ceiling: "q8_0",
         sample_rows: form.i("img_plan_rows", 128).max(8) as usize,
     };
+    job.line(format!("Encoders: {}", crate::gpu::describe()));
     krea2::analyze(&request, &|| job.stopped(), &mut |l| job.log(l)).map_err(|e| format!("{e:#}"))?;
     job.fill("img_plan_path", out.to_string_lossy().into_owned());
     app.result(job, &out);
@@ -90,6 +92,7 @@ pub fn compare(app: &App, job: &Job, form: &Form) -> Result<(), String> {
         json: None,
     };
     let _ = app;
+    job.line(format!("Encoders: {}", crate::gpu::describe()));
     compare_gguf::run(&options, &mut |l| job.log(l)).map_err(|e| format!("{e:#}"))
 }
 

@@ -261,6 +261,7 @@ fn run_int4(app: &App, job: &Job, form: &Form, mut cp: Option<Checkpoint>) -> Re
         fallback_int8: fallback,
         target,
     };
+    job.line(format!("Encoders: {}", crate::gpu::describe()));
     let result = int4::convert(&request, Some(&job.control), cp.as_mut(), &mut |i, n, key| {
         job.progress(i as u64, n as u64, format!("{i}/{n}: {key}"));
         job.line(format!("({i}/{n}) {key}"));
@@ -335,6 +336,7 @@ fn run_gguf(app: &App, job: &Job, form: &Form, mut cp: Option<Checkpoint>) -> Re
         preset: &preset,
         exclude_regex: exclude.as_deref(),
     };
+    job.line(format!("Encoders: {}", crate::gpu::describe()));
     let result = gguf_convert::convert(&request, Some(&job.control), cp.as_mut(), &mut |i, n, key| {
         job.progress(i as u64, n as u64, format!("{i}/{n}: {key}"));
         job.line(format!("({i}/{n}) {key}"));

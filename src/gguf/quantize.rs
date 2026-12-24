@@ -80,7 +80,8 @@ fn q4_1(x: &[f32], out: &mut [u8]) {
     let id = if d == 0.0 { 0.0 } else { 1.0 / d };
     let q = |v: f32| ((v - min) * id + 0.5).trunc().clamp(0.0, 15.0) as u8;
     out[..2].copy_from_slice(&f16_bytes(d));
-    out[2..4].copy_from_slice(&f16_bytes(min));
+    // which zero is the minimum of +0 and -0 is unspecified: store +0
+    out[2..4].copy_from_slice(&f16_bytes(if min == 0.0 { 0.0 } else { min }));
     for i in 0..16 {
         out[4 + i] = q(x[i]) | (q(x[16 + i]) << 4);
     }
@@ -119,7 +120,8 @@ fn q5_1(x: &[f32], out: &mut [u8]) {
         q[i] = ((x[i] - min) * id + 0.5).trunc().clamp(0.0, 31.0) as u8;
     }
     out[..2].copy_from_slice(&f16_bytes(d));
-    out[2..4].copy_from_slice(&f16_bytes(min));
+    // which zero is the minimum of +0 and -0 is unspecified: store +0
+    out[2..4].copy_from_slice(&f16_bytes(if min == 0.0 { 0.0 } else { min }));
     let (qh, qs) = out[4..].split_at_mut(4);
     pack_q5(&q, qh, qs);
 }
@@ -556,6 +558,35 @@ fn encoder(t: GgmlType) -> Option<Encoder> {
     })
 }
 
+/// The compute shader of src/gpu/gguf.wgsl that does the same as `encoder`.
+fn shader(t: GgmlType) -> Option<&'static str> {
+    use GgmlType::*;
+    Some(match t {
+        Q4_0 => "e_q4_0",
+        Q4_1 => "e_q4_1",
+        Q5_0 => "e_q5_0",
+        Q5_1 => "e_q5_1",
+        Q8_0 => "e_q8_0",
+        Q2_K => "e_q2_k",
+        Q3_K => "e_q3_k",
+        Q4_K => "e_q4_k",
+        Q5_K => "e_q5_k",
+        Q6_K => "e_q6_k",
+        _ => return None,
+    })
+}
+
+/// `quantize` without the GPU, for comparing the two.
+pub(crate) fn quantize_on_cpu(data: &[f32], t: GgmlType) -> Option<Vec<u8>> {
+    Some(on_cpu(encoder(t)?, data, t))
+}
+
+/// The GPU encoder alone: `None` if it did not run.
+pub(crate) fn shader_check(data: &[f32], t: GgmlType) -> Option<Vec<u8>> {
+    let (block, bytes) = t.block();
+    crate::gpu::encode_blocks(shader(t)?, data, block, bytes)
+}
+
 pub fn is_k_quant(t: GgmlType) -> bool {
     use GgmlType::*;
     matches!(t, Q2_K | Q3_K | Q4_K | Q5_K | Q6_K)
@@ -576,6 +607,14 @@ pub fn quantize(data: &[f32], width: usize, t: GgmlType) -> Option<Vec<u8>> {
     if width == 0 || !width.is_multiple_of(block) || !data.len().is_multiple_of(width) {
         return None;
     }
+    if let Some(out) = shader(t).and_then(|entry| crate::gpu::encode_blocks(entry, data, block, bytes)) {
+        return Some(out);
+    }
+    Some(on_cpu(enc, data, t))
+}
+
+fn on_cpu(enc: Encoder, data: &[f32], t: GgmlType) -> Vec<u8> {
+    let (block, bytes) = t.block();
     let mut out = vec![0u8; data.len() / block * bytes];
     // grain keeps rayon's overhead small for the cheap legacy types
     let grain = if is_k_quant(t) { 4 } else { 64 };
@@ -584,7 +623,7 @@ pub fn quantize(data: &[f32], width: usize, t: GgmlType) -> Option<Vec<u8>> {
             enc(xb, ob);
         }
     });
-    Some(out)
+    out
 }
 
 fn dequantize_block(t: GgmlType, b: &[u8], out: &mut [f32]) {

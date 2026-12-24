@@ -8,6 +8,7 @@ pub mod env_check;
 pub mod format_quality;
 pub mod gguf;
 pub mod gguf_bench;
+pub mod gpu;
 pub mod hf;
 pub mod kquant_plan;
 pub mod krea2;

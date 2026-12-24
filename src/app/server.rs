@@ -103,6 +103,7 @@ fn init(app: &App) -> Value {
         "generic_dit_regex": presets::GENERIC_DIT_SENSITIVE_REGEX,
         "krea2_compact_regex": presets::preset_highprec_regex("krea2").unwrap_or_default(),
         "card_enabled": app.card_enabled(),
+        "gpu_enabled": crate::gpu::device() != crate::gpu::Device::Cpu,
         "default_url": DEFAULT_URL,
     })
 }
@@ -167,6 +168,10 @@ fn hf_download(app: &App, job: &Job, form: &Form) -> Result<(), String> {
     Ok(())
 }
 
+fn gpu_test(_: &App, job: &Job, _: &Form) -> Result<(), String> {
+    crate::gpu::check(crate::gpu::VALUES, &mut |line| job.log(line)).map(drop)
+}
+
 type Work = fn(&App, &Job, &Form) -> Result<(), String>;
 
 /// action -> (lane, handler)
@@ -195,6 +200,7 @@ fn action(name: &str) -> Option<(&'static str, Work)> {
         "compare" => ("compare", tools::compare),
         "modelfile" => ("modelfile", tools::modelfile),
         "editor-save" => ("editor", tools::editor_save),
+        "gpu-test" => ("gpu", gpu_test),
         _ => return None,
     })
 }
@@ -205,7 +211,9 @@ fn call(app: &App, name: &str, form: &Form) -> Result<Value, String> {
         "init" => init(app),
         "env" => {
             let env = env_check::check_environment();
-            json!({"markdown": env_check::report_markdown(&env), "gpu": env.gpu_family()})
+            let ours =
+                format!("\n\nThis app's own converters (INT4, W3A8-W5A8, GGUF) run on: **{}**", crate::gpu::describe());
+            json!({"markdown": env_check::report_markdown(&env) + &ours, "gpu": env.gpu_family()})
         }
         "lists" => json!({
             "local_models": convert::downloaded_models(app),
@@ -229,6 +237,12 @@ fn call(app: &App, name: &str, form: &Form) -> Result<Value, String> {
         "card-enabled" => {
             ui_settings::set_setting(&app.dirs.app, "write_model_card", form.b("card_enable", true).into())
                 .map_err(|e| e.to_string())?;
+            json!({})
+        }
+        "gpu-enabled" => {
+            let on = form.b("gpu_enable", true);
+            ui_settings::set_setting(&app.dirs.app, "use_gpu", on.into()).map_err(|e| e.to_string())?;
+            crate::gpu::set_device(if on { crate::gpu::Device::Auto } else { crate::gpu::Device::Cpu });
             json!({})
         }
         "llm-status" => json!({"markdown": llm::status_markdown(app)}),

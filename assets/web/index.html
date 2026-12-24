@@ -18,6 +18,9 @@
     <small>Saved as &lt;output name&gt;.README.md. Facts only: format, settings, converter summary, size.</small></span></label>
   <label>Original model on Hugging Face (optional)<input type="text" name="card_base" placeholder="owner/model-name">
     <small>Fills base_model and the license link in the card.</small></label>
+  <label class="check"><input type="checkbox" name="gpu_enable" id="gpu_enable" checked>
+    <span>Use the GPU for this app's own converters
+    <small>INT4, W3A8–W5A8 and GGUF. <code>ctq</code> and llama.cpp choose their device themselves.</small></span></label>
 </div>
 
 <nav>
@@ -214,6 +217,10 @@
   <p>FP8/INT8/NVFP4 conversion runs on your machine through <code>ctq</code>. This checks whether it (and PyTorch/CUDA) are installed and what hardware is available. INT4, W3A8–W5A8 and GGUF need none of it.</p>
   <div id="env_report">Checking…</div>
   <button id="env_refresh">Re-check environment</button>
+  <h3>GPU test</h3>
+  <p>Runs every GPU kernel of this app's converters on test data, checks the result against the CPU code, and times both. Takes a few seconds to a minute.</p>
+  <button class="primary" data-run="gpu-test" data-panel="gpu">Test GPU</button>
+  <div data-panel="gpu"><div class="log short hidden"></div></div>
   <p><b>Install ctq</b> (the 8bit-boom build has native stop/resume; plain PyPI <code>convert-to-quant</code> works too but resumes restart from scratch):</p>
   <pre><code>pip install git+https://github.com/8bit-boom/convert_to_quant@main
 # then install PyTorch for your GPU, e.g.

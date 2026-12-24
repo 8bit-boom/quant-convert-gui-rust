@@ -288,6 +288,7 @@ async function start() {
   $("#arches").textContent = options.gguf_arches;
   field("input_hf_url").value = options.default_url;
   field("card_enable").checked = options.card_enabled;
+  field("gpu_enable").checked = options.gpu_enabled;
 
   onFormat();
   onGpu();
@@ -376,6 +377,10 @@ async function start() {
     refreshLists();
   };
   field("card_enable").onchange = () => call("card-enabled", formValues());
+  field("gpu_enable").onchange = async () => {
+    await call("gpu-enabled", formValues());
+    refreshEnv(false);
+  };
 
   // other tabs
   $("#tab-llm").addEventListener("change", (e) => {
