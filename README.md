@@ -72,7 +72,7 @@ What the other tools do:
 ## Command line
 
 ```text
-quant-convert-gui [--host H] [--port P]
+quant-convert-gui [--host H] [--port P] [--no-browser]   # opens the page in your browser
 quant-convert-gui gpu-check        # test the GPU kernels
 quant-convert-gui --device cpu ... # auto (default), gpu or cpu; or QUANT_GUI_DEVICE
 quant-convert-gui setup            # create .venv with PyTorch and ctq

@@ -10,8 +10,8 @@ const HELP: &str = "\
 Quant Convert GUI
 
 USAGE:
-  quant-convert-gui [--host H] [--port P]     start the web UI (default 127.0.0.1:7860,
-                                              or QUANT_GUI_HOST / QUANT_GUI_PORT)
+  quant-convert-gui [--host H] [--port P]     start the web UI and open it (default 127.0.0.1:7860,
+                                              or QUANT_GUI_HOST / QUANT_GUI_PORT; --no-browser to not open it)
   quant-convert-gui krea2 --src S.safetensors --dst D.gguf [--quant q8_0] [--plan P.json] [--arch krea2]
   quant-convert-gui krea2 --src S.safetensors --analyze P.json [--budget-gb N] [--budget-like q4_k_m]
                           [--floor q2_k] [--ceiling q8_0] [--sample-rows 128]
@@ -72,7 +72,9 @@ fn print(line: &str) {
 }
 
 fn serve(args: &[String]) -> anyhow::Result<()> {
-    let args = Args::parse(args, &["--host", "--port"])?;
+    let open_page = !args.iter().any(|a| a == "--no-browser");
+    let args: Vec<String> = args.iter().filter(|a| *a != "--no-browser").cloned().collect();
+    let args = Args::parse(&args, &["--host", "--port"])?;
     anyhow::ensure!(args.positional.is_empty(), "unknown command {:?}\n\n{HELP}", args.positional[0]);
     let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let host =
@@ -84,7 +86,7 @@ fn serve(args: &[String]) -> anyhow::Result<()> {
         .to_socket_addrs()?
         .next()
         .ok_or_else(|| anyhow::anyhow!("can't resolve host {host:?}"))?;
-    server::serve(App::new(std::path::absolute(util::app_dir())?), address)
+    server::serve(App::new(std::path::absolute(util::app_dir())?), address, open_page)
 }
 
 fn krea2_command(args: &[String]) -> anyhow::Result<()> {

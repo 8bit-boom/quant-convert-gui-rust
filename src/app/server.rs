@@ -421,7 +421,27 @@ pub fn router(app: Arc<App>, loopback_only: bool) -> Router {
         .layer(axum::middleware::from_fn_with_state(loopback_only, guard))
 }
 
-pub fn serve(app: Arc<App>, address: SocketAddr) -> anyhow::Result<()> {
+/// Show `url` in the default browser. Failing is fine: the address is printed.
+fn open_browser(url: &str) {
+    let program = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let child = std::process::Command::new(program)
+        .arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    if let Ok(mut child) = child {
+        std::thread::spawn(move || child.wait());
+    }
+}
+
+pub fn serve(app: Arc<App>, address: SocketAddr, open_page: bool) -> anyhow::Result<()> {
     for dir in [&app.dirs.downloads, &app.dirs.converted, &app.dirs.checkpoints] {
         std::fs::create_dir_all(dir)?;
     }
@@ -437,6 +457,18 @@ pub fn serve(app: Arc<App>, address: SocketAddr) -> anyhow::Result<()> {
             println!(
                 "Warning: listening on a non-local address. Anyone who can reach it can read and write files here."
             );
+        }
+        // the listener is already bound, so the page's request waits for us
+        if open_page && (loopback || address.ip().is_unspecified()) {
+            let mut local = listener.local_addr()?;
+            if local.ip().is_unspecified() {
+                local.set_ip(if local.is_ipv4() {
+                    std::net::Ipv4Addr::LOCALHOST.into()
+                } else {
+                    std::net::Ipv6Addr::LOCALHOST.into()
+                });
+            }
+            open_browser(&format!("http://{local}"));
         }
         axum::serve(listener, router(app, loopback)).await?;
         Ok(())
