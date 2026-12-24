@@ -33,7 +33,7 @@ const FORMATS: &[(&str, &str, &str)] = &[
     ("int8_plain", "INT8 — mixed precision (row/block/tensor scaling, no rotation)",
      "Straight INT8 quantization with row/block/tensor scaling, no rotation step — any GPU. Pair it with a model preset to keep sensitive layers (norms, embeddings, modulation) in BF16 while the rest goes to INT8: the 'mixed precision INT8' style used by repos like PotatoForge/Kroma-INT8-Quants."),
     ("w6a8", "W6A8 ConvRot — 6-bit weights, INT8 math (needs a recent ComfyUI)",
-     "6-bit weights with ConvRot, run through INT8 math: between INT8 and INT4 in size (about 80% of an INT8 file for the layers it covers). Only layers whose width is a multiple of 256 get W6A8; a multiple of 64 falls back to INT8 ConvRot-64 and anything else is left as it was. Plain W6A8 cannot pause and resume: Stop ends the run."),
+     "6-bit weights with ConvRot, run through INT8 math: between INT8 and INT4 in size (about 80% of an INT8 file for the layers it covers). Only layers whose width is a multiple of 256 get W6A8; a multiple of 64 falls back to INT8 ConvRot-64 and anything else is left as it was. With Simple rounding this app converts it itself, so it can stop and resume; Learned rounding and mixed-precision layers run through ctq and cannot."),
     ("w5a8", "W5A8 — 5-bit weights, INT8 math (ComfyUI 0.47+)",
      "5-bit ConvRot weights with one scale per 16 values, run through INT8 math; converted by this app (not ctq). On random weights the weight error was about 4% (INT8 about 0.7%, INT4 ConvRot 14%). Every eligible layer with a width divisible by 256 gets it; other layers go INT8. Image quality has not been compared."),
     ("w4a8", "W4A8 — 4-bit weights, INT8 math (needs a recent ComfyUI)",

@@ -16,7 +16,15 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 fn is_grouped(format: &str) -> bool {
-    int4::grouped_format(format).is_some()
+    format != "w6a8" && int4::grouped_format(format).is_some()
+}
+
+/// Plain W6A8 with simple rounding is converted by this app, which can stop and
+/// resume it. Learned rounding and mixed-precision layers still need ctq.
+fn native_w6a8(form: &Form) -> bool {
+    form.or("fmt", "int8_convrot") == "w6a8"
+        && form.or("quality_mode", "simple") == "simple"
+        && ["custom_layers", "custom_type", "fallback"].iter().all(|k| form.opt(k).is_none())
 }
 
 /// Formats converted by this app itself rather than by ctq.
@@ -90,6 +98,7 @@ pub fn build_options(app: &App, form: &Form, input: &str) -> ConvertOptions {
 pub fn preview(app: &App, form: &Form) -> String {
     match form.or("fmt", "int8_convrot").as_str() {
         "gguf" => "(GGUF doesn't run through ctq - it is converted by this app.)".into(),
+        "w6a8" if native_w6a8(form) => "(W6A8 doesn't run through ctq - it is converted by this app.)".into(),
         "int4_convrot" => "(INT4 ConvRot (pick layers) doesn't run through ctq - it is converted by this app.)".into(),
         f if is_grouped(f) => "(This format doesn't run through ctq - it is converted by this app.)".into(),
         _ => {
@@ -222,10 +231,11 @@ fn run_int4(app: &App, job: &Job, form: &Form, mut cp: Option<Checkpoint>) -> Re
     check_input(&input)?;
     let format = form.or("fmt", "int4_convrot");
     let grouped = is_grouped(&format);
-    let target = if grouped { format.as_str() } else { "int4" };
-    let label = if grouped { target.to_uppercase() } else { "INT4 ConvRot".into() };
+    let w6a8 = format == "w6a8";
+    let target = if grouped || w6a8 { format.as_str() } else { "int4" };
+    let label = if grouped || w6a8 { target.to_uppercase() } else { "INT4 ConvRot".into() };
     // grouped formats have no layer picking: every eligible layer
-    let regex = if grouped { None } else { form.opt("int4_layers_regex") };
+    let regex = if grouped || w6a8 { None } else { form.opt("int4_layers_regex") };
     let fallback = grouped || form.b("int4_fallback_int8", true);
     let preset = form.or("preset", "none");
     let exclude = form.opt("exclude_layers");
@@ -233,7 +243,7 @@ fn run_int4(app: &App, job: &Job, form: &Form, mut cp: Option<Checkpoint>) -> Re
     let output = match &cp {
         Some(cp) => cp.output_path.clone(),
         None => {
-            let suffix = if grouped { target.to_string() } else { "int4-mixed".into() };
+            let suffix = if grouped || w6a8 { target.to_string() } else { "int4-mixed".into() };
             let default = format!("{}-{suffix}.safetensors", sharded::logical_stem(&input));
             let name = if form.b("auto_output", true) { String::new() } else { form.s("output_name") };
             app.output_path(&name, &default)
@@ -242,8 +252,8 @@ fn run_int4(app: &App, job: &Job, form: &Form, mut cp: Option<Checkpoint>) -> Re
     if cp.is_none() {
         cp = native_checkpoint(app, form, "int4", &output)?;
     }
-    job.line(format!("Converting to {label} (native, CPU)\n  input:  {input}\n  output: {output}"));
-    if !grouped {
+    job.line(format!("Converting to {label} (native)\n  input:  {input}\n  output: {output}"));
+    if !grouped && !w6a8 {
         job.line(format!("  INT4 layers regex: {}", regex.as_deref().unwrap_or("(none — no layers go INT4)")));
     }
     job.line(format!("  preset: {preset}\n"));
@@ -260,6 +270,12 @@ fn run_int4(app: &App, job: &Job, form: &Form, mut cp: Option<Checkpoint>) -> Re
         exclude_regex: exclude.as_deref(),
         fallback_int8: fallback,
         target,
+        w6a8: int4::W6a8 {
+            comfy_quant: form.b("comfy_quant", true),
+            save_metadata: form.b("save_metadata", true),
+            full_precision_matrix_mult: form.b("full_precision_matrix_mult", false),
+            float16: form.or("output_dtype", "bfloat16") == "float16",
+        },
     };
     job.line(format!("Encoders: {}", crate::gpu::describe()));
     let result = int4::convert(&request, Some(&job.control), cp.as_mut(), &mut |i, n, key| {
@@ -268,12 +284,17 @@ fn run_int4(app: &App, job: &Job, form: &Form, mut cp: Option<Checkpoint>) -> Re
     });
     let Some(stats) = native_outcome(app, job, cp, result)? else { return Ok(None) };
 
+    if stats.gpu_count > 0 {
+        job.line(format!("\n{} layer(s) were encoded on the GPU.", stats.gpu_count));
+    } else if grouped || w6a8 {
+        job.line("\nEncoded on the CPU (automatic mode uses whichever is faster).");
+    }
     job.line(format!(
         "\n✅ Conversion finished.\n  {} layer(s) → {label}\n  {} layer(s) → INT8 tensorwise (fallback)\n  \
          {} layer(s) kept at original/BF16 precision",
         stats.int4_count, stats.int8_count, stats.kept_count
     ));
-    if stats.skipped_shape_count > 0 {
+    if stats.skipped_shape_count > 0 && !w6a8 {
         job.line(format!(
             "  ⚠️ {} layer(s) were meant for {label} but their width isn't divisible by 256, so they went INT8 instead.",
             stats.skipped_shape_count
@@ -285,10 +306,10 @@ fn run_int4(app: &App, job: &Job, form: &Form, mut cp: Option<Checkpoint>) -> Re
         form,
         job,
         CardInfo {
-            kind: if grouped { "grouped_int8" } else { "int4" }.into(),
+            kind: if grouped || w6a8 { "grouped_int8" } else { "int4" }.into(),
             output_path: output.clone(),
             source: input,
-            quant_label: format!("{label} (comfy-kitchen format)"),
+            quant_label: format!("{label} ({} format)", if w6a8 { "ComfyUI" } else { "comfy-kitchen" }),
             settings: vec![
                 ("Preset".into(), preset),
                 ("INT4 layer regex".into(), regex.unwrap_or_default()),
@@ -725,7 +746,7 @@ fn convert_one(app: &App, job: &Job, form: &Form) -> Result<Option<PathBuf>, Str
     let format = form.or("fmt", "int8_convrot");
     match format.as_str() {
         "gguf" => run_gguf(app, job, form, None),
-        f if is_native(f) => run_int4(app, job, form, None),
+        f if is_native(f) || native_w6a8(form) => run_int4(app, job, form, None),
         f => run_ctq(app, job, form, f),
     }
 }

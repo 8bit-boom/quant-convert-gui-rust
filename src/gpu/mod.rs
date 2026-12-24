@@ -9,6 +9,7 @@
 mod check;
 
 use crate::convrot;
+use rayon::prelude::*;
 
 pub use check::{check, VALUES};
 
@@ -234,7 +235,7 @@ impl Gpu {
 
 /// Shaders assume finite numbers; anything else takes the CPU path.
 fn finite(data: &[f32]) -> bool {
-    data.iter().all(|v| v.is_finite())
+    data.par_chunks(1 << 16).all(|c| c.iter().all(|v| v.is_finite()))
 }
 
 /// Encode GGUF blocks. `entry` is the shader for the type, each block is
@@ -340,14 +341,14 @@ pub(crate) struct GroupedCodes {
     pub s_channel: Vec<f32>,
 }
 
-/// `codebook` is `None` for the uniform 5-bit levels. `k` is a multiple of 256.
-pub(crate) fn grouped_rows(w: &[f32], k: usize, codebook: Option<&[f32]>) -> Option<GroupedCodes> {
+/// `k` is a multiple of 256.
+pub(crate) fn grouped_rows(w: &[f32], k: usize, enc: &convrot::Grouped) -> Option<GroupedCodes> {
     let gpu = active(w.len())?;
     if !finite(w) {
         return None;
     }
-    let levels: Vec<f32> = codebook.map_or_else(|| (-15..=15).map(|v| v as f32).collect(), <[f32]>::to_vec);
-    let uniform = u32::from(codebook.is_none());
+    let levels = enc.levels();
+    let uniform = u32::from(enc.codebook.is_none());
     let table = gpu.floats(&levels);
     let per_row = k / 16;
     let mut out = GroupedCodes { codes: Vec::with_capacity(w.len()), s_rel: Vec::new(), s_channel: Vec::new() };

@@ -39,7 +39,9 @@ cargo build --release
 
 | Output | Done by |
 |---|---|
-| FP8, INT8, INT8 ConvRot, W6A8, NVFP4, MXFP8, INT4 (every layer) | `ctq`, run as a subprocess |
+| FP8, INT8, INT8 ConvRot, NVFP4, MXFP8, INT4 (every layer) | `ctq`, run as a subprocess |
+| W6A8 with Learned rounding or mixed-precision layers | `ctq` (can't stop and resume) |
+| W6A8 with Simple rounding | this app, on the GPU or CPU, with stop and resume |
 | INT4 (layers picked by regex), W3A8, W4A8, W5A8 | this app, on the GPU or CPU |
 | Image / video GGUF, Krea 2 GGUF | this app, on the GPU or CPU |
 | LLM → GGUF, importance matrices, quantizing, perplexity | llama.cpp (the app clones and builds it) |
@@ -51,6 +53,9 @@ The app's own encoders (INT4, W3A8–W5A8, INT8 rows, and the GGUF types Q4_0 to
 Q8_0 and Q2_K to Q6_K) run as compute shaders through `wgpu`: Vulkan, Metal or
 DirectX 12, so NVIDIA, AMD, Intel and Apple GPUs, with no CUDA toolkit. Without
 a usable GPU, or if it fails, they run on the CPU.
+
+For W3A8 to W6A8, automatic mode times the CPU against the GPU on the first
+large layer and uses the faster one; `--device gpu` always uses the GPU.
 
 **Test your GPU** with the button on the Environment tab, or:
 
@@ -102,7 +107,7 @@ network you don't trust.
 
 ## Differences from the Python version
 
-- INT4, W3A8–W5A8 and GGUF encoding use the GPU through `wgpu` rather than
+- INT4, W3A8–W6A8 and GGUF encoding use the GPU through `wgpu` rather than
   PyTorch or Triton. The "Device override" box only affects `ctq`.
 - INT4 and W3A8–W5A8 are reimplemented rather than calling `comfy-kitchen`.
   On the test tensors the integer codes matched, except for a few rounding ties
@@ -127,6 +132,11 @@ converter and analyzer, GGUF comparison, and INT4 / W3A8–W5A8.
 
 The web UI was driven in Chromium on Linux, including real `ctq` 1.4.2 (on the
 CPU) and a llama.cpp build on a tiny model.
+
+Built-in W6A8 was compared with `ctq` on a small test model: the same weight
+codes and group scales, row scales equal to within 0.00005%. Unlike `ctq` it
+leaves biases as they were (`ctq` adjusts them from random calibration inputs)
+and keeps all-zero layers zero. Its output has not been loaded in ComfyUI yet.
 
 The GPU kernels are checked against the CPU code in CI. On a software Vulkan
 driver their output is identical. On DirectX 12 (software) and Metal (a virtual

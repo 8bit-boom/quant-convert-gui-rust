@@ -87,13 +87,14 @@ fn grouped_values(enc: &Grouped, packed: &[u8], s_rel: &[u8], s_channel: &[f32],
             let code = match enc.bits {
                 3 => ((p[c / 4] >> (2 * (c % 4))) & 3) | (((p[k / 4 + c / 8] >> (c % 8)) & 1) << 2),
                 4 => (p[c / 2] >> (4 * (c % 2))) & 15,
+                6 => ((p[c / 2] >> (4 * (c % 2))) & 15) | (((p[k / 2 + c / 4] >> (2 * (c % 4))) & 3) << 4),
                 _ => ((p[c / 2] >> (4 * (c % 2))) & 15) | (((p[k / 2 + c / 8] >> (c % 8)) & 1) << 4),
             };
             let level = match enc.codebook {
                 Some(table) => table[usize::from(code)],
-                None => f32::from(code) - 16.0, // stored as level + 16
+                None => f32::from(code) - (enc.uniform_max() + 1) as f32, // stored from 1
             };
-            debug_assert!(!uniform || (1..=31).contains(&code));
+            debug_assert!(!uniform || (1..=2 * enc.uniform_max() as u8 + 1).contains(&code));
             let scale = crate::checkpoint_file::fp8_e4m3fn(s_rel[row * k / 16 + c / 16]);
             out.push((level * scale).round_ties_even().clamp(-127.0, 127.0) * s_channel[row]);
         }
@@ -238,17 +239,19 @@ fn run(values: usize, log: &mut dyn FnMut(&str)) -> Result<f64, String> {
         },
     );
 
-    for (name, bits) in [("W3A8", 3), ("W4A8", 4), ("W5A8", 5)] {
+    for (name, bits) in [("W3A8", 3), ("W4A8", 4), ("W5A8", 5), ("W6A8", 6)] {
         // the codebook is fitted on the CPU either way, so it is not timed
-        let codebook = (bits != 5).then(|| convrot::decide_codebook(&data, K, bits));
+        let codebook = (bits < 5).then(|| convrot::decide_codebook(&data, K, bits));
         let enc = Grouped { bits, codebook: codebook.as_deref() };
         let width = enc.packed_row_bytes(K);
         let (gpu, gpu_time) = timed(|| {
-            let found = super::grouped_rows(&data, K, codebook.as_deref())?;
+            let found = super::grouped_rows(&data, K, &enc)?;
             let mut packed = vec![0u8; rows * width];
-            for (c, p) in found.codes.chunks(K).zip(packed.chunks_mut(width)) {
-                convrot::pack_codes(c, bits, p);
-            }
+            found
+                .codes
+                .par_chunks(K)
+                .zip(packed.par_chunks_mut(width))
+                .for_each(|(c, p)| convrot::pack_codes(c, bits, p));
             Some((packed, found))
         });
         let (gpu_packed, GroupedCodes { s_rel, s_channel, .. }) = gpu.ok_or_else(|| failed(name))?;

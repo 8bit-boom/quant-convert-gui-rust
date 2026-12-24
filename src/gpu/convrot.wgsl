@@ -72,7 +72,7 @@ fn row_absmax(row: u32) -> f32 {
 // ------------------------------------------------------- grouped W3A8/W4A8/W5A8
 // src holds the rotated rows; a group is 16 values.
 
-var<private> levels: array<f32, 31>;
+var<private> levels: array<f32, 63>;
 
 // index of the nearest entry of the ascending `levels`, the lower one on a tie
 fn nearest(v: f32) -> u32 {
@@ -86,7 +86,10 @@ fn nearest(v: f32) -> u32 {
 }
 
 fn assign(v: f32) -> u32 {
-    if (params.uniform_levels == 1u) { return u32(i32(clamp(round(v), -15.0, 15.0)) + 15); }
+    if (params.uniform_levels == 1u) {
+        let top = i32((params.levels - 1u) / 2u);
+        return u32(i32(clamp(round(v), -f32(top), f32(top))) + top);
+    }
     return nearest(v);
 }
 
@@ -98,7 +101,7 @@ fn assign(v: f32) -> u32 {
     var amax = 0.0;
     for (var i = 0u; i < 16u; i++) { amax = max(amax, abs(src[base + i])); }
     var scale = max(amax, 1e-8);
-    if (params.uniform_levels == 1u) { scale = max(amax / 15.0, 1e-8); }
+    if (params.uniform_levels == 1u) { scale = max(amax / f32((params.levels - 1u) / 2u), 1e-8); }
     var q: array<u32, 16>;
     for (var i = 0u; i < 16u; i++) { q[i] = assign(src[base + i] / scale); }
     for (var it = 0; it < 2; it++) {

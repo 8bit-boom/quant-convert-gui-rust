@@ -8,23 +8,51 @@ use crate::util::{atomic_write, file_name, now_stamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 const MANIFEST_NAME: &str = "checkpoint.json";
 const SHARD_DIR_NAME: &str = "shards";
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(default)]
 pub struct Checkpoint {
     #[serde(skip)]
     pub path: PathBuf,
+    #[serde(default)]
     pub version: u32,
+    #[serde(default)]
     pub backend: String,
+    #[serde(default)]
     pub params: Map<String, Value>,
+    #[serde(default)]
     pub output_path: String,
+    #[serde(default)]
     pub total: usize,
+    #[serde(default)]
     pub created_at: String,
+    #[serde(default)]
     pub finished: bool,
+    #[serde(default)]
     pub tensors: Map<String, Value>,
+    /// when the manifest was last written, and whether it is behind
+    #[serde(skip)]
+    written: Option<Instant>,
+    #[serde(skip)]
+    behind: bool,
+}
+
+/// Rewriting the manifest after every tensor costs more than small tensors do.
+const WRITE_EVERY: Duration = Duration::from_secs(1);
+
+/// Stopping or failing a run drops the checkpoint, which saves what is left.
+impl Drop for Checkpoint {
+    fn drop(&mut self) {
+        // not if it was deleted meanwhile
+        if self.behind && self.path.is_dir() {
+            if let Err(e) = self.write() {
+                eprintln!("couldn't save the checkpoint: {e}");
+            }
+        }
+    }
 }
 
 impl Checkpoint {
@@ -40,14 +68,20 @@ impl Checkpoint {
     pub fn tensor_meta(&self, index: usize) -> Option<&Map<String, Value>> {
         self.tensors.get(&index.to_string())?.as_object()
     }
-    fn write(&self) -> std::io::Result<()> {
-        atomic_write(&self.path.join(MANIFEST_NAME), &serde_json::to_vec_pretty(self)?)
+    fn write(&mut self) -> std::io::Result<()> {
+        atomic_write(&self.path.join(MANIFEST_NAME), &serde_json::to_vec_pretty(self)?)?;
+        (self.written, self.behind) = (Some(Instant::now()), false);
+        Ok(())
     }
     /// The backend must have written the tensor's shard file first.
     pub fn record_tensor(&mut self, index: usize, key: &str, mut extra: Map<String, Value>) -> std::io::Result<()> {
         extra.insert("key".into(), key.into());
         self.tensors.insert(index.to_string(), Value::Object(extra));
-        self.write()
+        self.behind = true;
+        if self.written.is_none_or(|t| t.elapsed() >= WRITE_EVERY) {
+            self.write()?;
+        }
+        Ok(())
     }
     pub fn mark_finished(&mut self) -> std::io::Result<()> {
         self.finished = true;
@@ -89,7 +123,7 @@ pub fn create_checkpoint(
             continue;
         }
         std::fs::create_dir_all(dir.join(SHARD_DIR_NAME))?;
-        let cp = Checkpoint {
+        let mut cp = Checkpoint {
             path: dir,
             version: 1,
             backend: backend.into(),
@@ -99,6 +133,8 @@ pub fn create_checkpoint(
             created_at: now_stamp("%Y-%m-%d %H:%M:%S"),
             finished: false,
             tensors: Map::new(),
+            written: None,
+            behind: false,
         };
         cp.write()?;
         return Ok(cp);
@@ -160,6 +196,8 @@ mod tests {
         let mut cp = create_checkpoint(dir.path(), "int4", params, "/x/out", 0).unwrap();
         cp.set_total(4).unwrap();
         cp.record_tensor(0, "a.weight", Map::new()).unwrap();
+        drop(cp); // saves what the throttled manifest is still missing
+        let cp = load_checkpoint(dir.path(), &list_checkpoints(dir.path())[0].id()).unwrap();
         let loaded = load_checkpoint(dir.path(), &cp.id()).unwrap();
         assert_eq!(loaded.completed_count(), 1);
         assert!(summary(&loaded).starts_with("int4 · model.safetensors · 1/4 tensors · "));

@@ -32,6 +32,27 @@ pub fn rotate_row(row: &mut [f32]) {
     }
 }
 
+/// The same rotation over 64-wide groups, for ctq's INT8 fallback in W6A8 files.
+pub fn rotate_row_64(row: &mut [f32]) {
+    debug_assert!(row.len().is_multiple_of(64));
+    for group in row.chunks_exact_mut(64) {
+        for stride in [1, 4, 16] {
+            for base in (0..64).step_by(stride * 4) {
+                for o in base..base + stride {
+                    let (a, b, c, d) = (group[o], group[o + stride], group[o + 2 * stride], group[o + 3 * stride]);
+                    group[o] = a + b + c - d;
+                    group[o + stride] = a + b - c + d;
+                    group[o + 2 * stride] = a - b + c + d;
+                    group[o + 3 * stride] = -a + b + c + d;
+                }
+            }
+        }
+        for v in group.iter_mut() {
+            *v *= 1.0 / 8.0; // 1 / sqrt(64)
+        }
+    }
+}
+
 fn absmax(row: &[f32]) -> f32 {
     row.iter().fold(0.0f32, |a, &v| a.max(v.abs()))
 }
@@ -121,6 +142,7 @@ fn random_sample(x: &[f32], n: usize) -> Vec<f32> {
     (0..n).map(|_| x[(rng.next_u32() as u64 % x.len() as u64) as usize]).collect()
 }
 
+#[cfg(test)]
 fn nearest(codebook: &[f32], v: f32) -> usize {
     let pos = codebook.partition_point(|&c| c < v);
     let last = codebook.len() - 1;
@@ -244,14 +266,306 @@ impl Grouped<'_> {
         k * self.bits as usize / 8
     }
 
+    /// Largest uniform level: 6 bits stores -31..=31, 5 bits -15..=15.
+    pub fn uniform_max(&self) -> i32 {
+        if self.bits == 6 {
+            31
+        } else {
+            15
+        }
+    }
+
+    /// The stored levels, ascending.
+    pub fn levels(&self) -> Vec<f32> {
+        match self.codebook {
+            Some(c) => c.to_vec(),
+            None => (-self.uniform_max()..=self.uniform_max()).map(|v| v as f32).collect(),
+        }
+    }
+
     /// Encode one unrotated row: returns s_channel, fills `packed` and `s_rel` (e4m3).
     pub fn encode_row(&self, row: &mut [f32], packed: &mut [u8], s_rel: &mut [u8]) -> f32 {
-        const LMAX: i32 = 15;
+        #[cfg(target_arch = "x86_64")]
+        if std::arch::is_x86_feature_detected!("avx2") {
+            // SAFETY: the CPU has AVX2.
+            return unsafe { encode_avx2(self, row, packed, s_rel) };
+        }
+        encode(self, row, packed, s_rel)
+    }
+}
+
+// ------------------------------------------------------------ grouped encoder
+// Written over arrays of 16 lanes so the compiler can vectorize it. No fused
+// multiply-add and the same summation order as comfy_kitchen: the bytes match.
+
+type Lanes = [f32; GROUP_SIZE];
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn encode_avx2(enc: &Grouped, row: &mut [f32], packed: &mut [u8], s_rel: &mut [u8]) -> f32 {
+    encode(enc, row, packed, s_rel)
+}
+
+#[inline(always)]
+fn transpose16(m: &mut [f32; CONVROT_GROUPSIZE]) {
+    for i in 0..16 {
+        for j in i + 1..16 {
+            m.swap(i * 16 + j, j * 16 + i);
+        }
+    }
+}
+
+/// The strides 1 and 4 steps of the 16-point transform, on 16 columns at once.
+#[inline(always)]
+fn columns(m: &mut [f32; CONVROT_GROUPSIZE]) {
+    for stride in [1usize, 4] {
+        for base in (0..16).step_by(stride * 4) {
+            for r in base..base + stride {
+                let at = [r, r + stride, r + 2 * stride, r + 3 * stride].map(|v| v * 16);
+                let lane = |i: usize| -> Lanes { m[i..i + 16].try_into().expect("16 values") };
+                let [a, b, c, d] = at.map(lane);
+                let mut out = [[0f32; 16]; 4];
+                for i in 0..16 {
+                    out[0][i] = a[i] + b[i] + c[i] - d[i];
+                    out[1][i] = a[i] + b[i] - c[i] + d[i];
+                    out[2][i] = a[i] - b[i] + c[i] + d[i];
+                    out[3][i] = -a[i] + b[i] + c[i] + d[i];
+                }
+                for (i, values) in at.into_iter().zip(out) {
+                    m[i..i + 16].copy_from_slice(&values);
+                }
+            }
+        }
+    }
+}
+
+/// `rotate_row`, arranged so that 16 columns go through each step together.
+#[inline(always)]
+fn rotate_wide(row: &mut [f32]) {
+    for group in row.chunks_exact_mut(CONVROT_GROUPSIZE) {
+        let group: &mut [f32; CONVROT_GROUPSIZE] = group.try_into().expect("a whole group");
+        transpose16(group);
+        columns(group); // strides 1, 4
+        transpose16(group);
+        columns(group); // strides 16, 64
+        for v in group.iter_mut() {
+            *v *= 1.0 / 16.0;
+        }
+    }
+}
+
+/// The nearest of the ascending `levels` for each lane, the lower one on a tie:
+/// (index, level).
+#[inline(always)]
+fn nearest_lanes(levels: &[f32], v: &Lanes) -> ([i32; 16], Lanes) {
+    let last = levels.len() - 1;
+    let (mut below, mut lo, mut hi) = ([0i32; 16], [levels[0]; 16], [levels[last]; 16]);
+    for &l in levels {
+        for i in 0..16 {
+            let under = l < v[i];
+            below[i] += under as i32;
+            lo[i] = if under { l } else { lo[i] };
+        }
+    }
+    for &l in levels.iter().rev() {
+        for i in 0..16 {
+            hi[i] = if l < v[i] { hi[i] } else { l };
+        }
+    }
+    let (mut index, mut value) = ([0i32; 16], [0f32; 16]);
+    for i in 0..16 {
+        let up = (v[i] - hi[i]).abs() < (v[i] - lo[i]).abs();
+        index[i] = if up { below[i].min(last as i32) } else { (below[i] - 1).max(0) };
+        value[i] = if up { hi[i] } else { lo[i] };
+    }
+    (index, value)
+}
+
+/// The level assigned to each of `group / scale`.
+#[inline(always)]
+fn assign(codebook: Option<&[f32]>, max: f32, group: &Lanes, scale: f32) -> Lanes {
+    let mut v = [0f32; 16];
+    for i in 0..16 {
+        v[i] = group[i] / scale;
+    }
+    match codebook {
+        Some(c) => nearest_lanes(c, &v).1,
+        None => {
+            for x in v.iter_mut() {
+                *x = x.round_ties_even().clamp(-max, max);
+            }
+            v
+        }
+    }
+}
+
+/// Sixteen codes into the bit planes of group `gi` of a row of `k`.
+#[inline(always)]
+fn pack_group(q: &[u8; 16], bits: u32, gi: usize, k: usize, packed: &mut [u8]) {
+    let two_bits = |c: &[u8], shift: u32| (0..4).fold(0, |b, i| b | ((c[i] >> shift) & 3) << (2 * i));
+    let one_bit = |c: &[u8], shift: u32| (0..8).fold(0, |b, i| b | ((c[i] >> shift) & 1) << i);
+    if bits == 3 {
+        for j in 0..4 {
+            packed[gi * 4 + j] = two_bits(&q[4 * j..], 0);
+        }
+        for j in 0..2 {
+            packed[k / 4 + gi * 2 + j] = one_bit(&q[8 * j..], 2);
+        }
+        return;
+    }
+    for j in 0..8 {
+        packed[gi * 8 + j] = (q[2 * j] & 15) | (q[2 * j + 1] << 4);
+    }
+    if bits == 5 {
+        for j in 0..2 {
+            packed[k / 2 + gi * 2 + j] = one_bit(&q[8 * j..], 4);
+        }
+    }
+    if bits == 6 {
+        for j in 0..4 {
+            packed[k / 2 + gi * 4 + j] = two_bits(&q[4 * j..], 4);
+        }
+    }
+}
+
+#[inline(always)]
+fn encode(enc: &Grouped, row: &mut [f32], packed: &mut [u8], s_rel: &mut [u8]) -> f32 {
+    let k = row.len();
+    rotate_wide(row);
+    let uniform = enc.codebook.is_none();
+    let max = enc.uniform_max() as f32;
+    let mut table = [0f32; 63];
+    let count = match enc.codebook {
+        Some(c) => {
+            table[..c.len()].copy_from_slice(c);
+            c.len()
+        }
+        None => {
+            let count = 2 * enc.uniform_max() as usize + 1;
+            for (i, v) in table[..count].iter_mut().enumerate() {
+                *v = i as f32 - max;
+            }
+            count
+        }
+    };
+    let table = &table[..count];
+    let mut scales = vec![0f32; k / GROUP_SIZE];
+    let mut shifted_max = 0f32;
+    for (group, out) in row.chunks_exact(GROUP_SIZE).zip(&mut scales) {
+        let group: &Lanes = group.try_into().expect("16 values");
+        let amax = group.iter().fold(0f32, |a, v| a.max(v.abs()));
+        let mut scale = if uniform { (amax / max).max(1e-8) } else { amax.max(1e-8) };
+        let mut q = assign(enc.codebook, max, group, scale);
+        for _ in 0..2 {
+            let (mut num, mut den) = (0f32, 0f32);
+            for i in 0..16 {
+                num += group[i] * q[i];
+                den += q[i] * q[i];
+            }
+            scale = (num / den.max(1e-8)).max(1e-8);
+            q = assign(enc.codebook, max, group, scale);
+        }
+        *out = scale;
+        for v in q {
+            shifted_max = shifted_max.max((v * scale).abs());
+        }
+    }
+    let s_channel = channel_scale(shifted_max);
+    let mut levels = [0f32; 63];
+    let levels = &mut levels[..count];
+    for (gi, group) in row.chunks_exact(GROUP_SIZE).enumerate() {
+        let base = f32_to_e4m3(scales[gi] / s_channel);
+        let mut wanted = [0f32; 16];
+        for i in 0..16 {
+            wanted[i] = group[i] / s_channel;
+        }
+        // uniform levels also try the two neighbouring e4m3 scales
+        let candidates = [base, base.wrapping_sub(1).max(1), base.saturating_add(1).min(0x7E)];
+        let (mut best, mut best_index) = (0f32, [0i32; 16]);
+        for (ci, &candidate) in candidates[..if uniform { 3 } else { 1 }].iter().enumerate() {
+            let s = crate::checkpoint_file::fp8_e4m3fn(candidate);
+            for (l, &t) in levels.iter_mut().zip(table) {
+                *l = (t * s).round_ties_even().clamp(-127.0, 127.0);
+            }
+            let (index, value) = nearest_lanes(levels, &wanted);
+            let mut error = 0f32;
+            for i in 0..16 {
+                let d = value[i] - wanted[i];
+                error += d * d;
+            }
+            if ci == 0 || error < best {
+                best = error;
+                s_rel[gi] = candidate;
+                best_index = index;
+            }
+        }
+        let mut q = [0u8; 16];
+        for i in 0..16 {
+            q[i] = best_index[i] as u8 + u8::from(uniform); // level index -> stored code
+        }
+        pack_group(&q, enc.bits, gi, k, packed);
+    }
+    s_channel
+}
+
+/// Bit planes: 4 = nibbles; 5 and 6 = nibbles + 1- or 2-bit plane;
+/// 3 = 2-bit + 1-bit planes.
+pub(crate) fn pack_codes<T: Copy + Into<usize>>(codes: &[T], bits: u32, out: &mut [u8]) {
+    out.fill(0);
+    let k = codes.len();
+    for (c, &v) in codes.iter().enumerate() {
+        let v = v.into() as u8;
+        match bits {
+            3 => {
+                out[c / 4] |= (v & 3) << (2 * (c % 4));
+                out[k / 4 + c / 8] |= ((v >> 2) & 1) << (c % 8);
+            }
+            4 => out[c / 2] |= (v & 15) << (4 * (c % 2)),
+            5 => {
+                out[c / 2] |= (v & 15) << (4 * (c % 2));
+                out[k / 2 + c / 8] |= ((v >> 4) & 1) << (c % 8);
+            }
+            6 => {
+                out[c / 2] |= (v & 15) << (4 * (c % 2));
+                out[k / 2 + c / 4] |= ((v >> 4) & 3) << (2 * (c % 4));
+            }
+            _ => unreachable!("only 3 to 6 bits are produced"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rotation_is_orthogonal_and_self_inverse() {
+        let row: Vec<f32> = (0..512).map(|i| ((i * 37 % 101) as f32 - 50.0) / 50.0).collect();
+        let mut r = row.clone();
+        rotate_row(&mut r);
+        let norm = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>();
+        assert!((norm(&r) - norm(&row)).abs() < 1e-2);
+        rotate_row(&mut r);
+        assert!(r.iter().zip(&row).all(|(a, b)| (a - b).abs() < 1e-5));
+    }
+
+    #[test]
+    fn e4m3_round_trips_every_finite_code() {
+        for code in 0u8..=0x7E {
+            assert_eq!(f32_to_e4m3(crate::checkpoint_file::fp8_e4m3fn(code)), code);
+        }
+        assert_eq!(f32_to_e4m3(1.0625), f32_to_e4m3(1.0)); // half way rounds to even
+    }
+
+    /// The plain version of the encoder, to hold the fast one to.
+    fn reference(enc: &Grouped, row: &mut [f32], packed: &mut [u8], s_rel: &mut [u8]) -> f32 {
+        #[allow(non_snake_case)]
+        let LMAX = enc.uniform_max();
         let k = row.len();
         rotate_row(row);
-        let uniform = self.codebook.is_none();
+        let uniform = enc.codebook.is_none();
         let uniform_table: Vec<f32>;
-        let table: &[f32] = match self.codebook {
+        let table: &[f32] = match enc.codebook {
             Some(c) => c,
             None => {
                 uniform_table = (-LMAX..=LMAX).map(|v| v as f32).collect();
@@ -326,52 +640,33 @@ impl Grouped<'_> {
         if uniform {
             q.iter_mut().for_each(|c| *c += 1); // level index -> stored code q+L+1
         }
-        pack_codes(&q, self.bits, packed);
+        pack_codes(&q, enc.bits, packed);
         s_channel
     }
-}
-
-/// Bit planes: 4 = nibbles; 5 = nibbles + 1-bit plane; 3 = 2-bit + 1-bit planes.
-pub(crate) fn pack_codes<T: Copy + Into<usize>>(codes: &[T], bits: u32, out: &mut [u8]) {
-    out.fill(0);
-    let k = codes.len();
-    for (c, &v) in codes.iter().enumerate() {
-        let v = v.into() as u8;
-        match bits {
-            3 => {
-                out[c / 4] |= (v & 3) << (2 * (c % 4));
-                out[k / 4 + c / 8] |= ((v >> 2) & 1) << (c % 8);
-            }
-            4 => out[c / 2] |= (v & 15) << (4 * (c % 2)),
-            5 => {
-                out[c / 2] |= (v & 15) << (4 * (c % 2));
-                out[k / 2 + c / 8] |= ((v >> 4) & 1) << (c % 8);
-            }
-            _ => unreachable!("only 3, 4 and 5 bits are produced"),
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     #[test]
-    fn rotation_is_orthogonal_and_self_inverse() {
-        let row: Vec<f32> = (0..512).map(|i| ((i * 37 % 101) as f32 - 50.0) / 50.0).collect();
-        let mut r = row.clone();
-        rotate_row(&mut r);
-        let norm = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>();
-        assert!((norm(&r) - norm(&row)).abs() < 1e-2);
-        rotate_row(&mut r);
-        assert!(r.iter().zip(&row).all(|(a, b)| (a - b).abs() < 1e-5));
-    }
-
-    #[test]
-    fn e4m3_round_trips_every_finite_code() {
-        for code in 0u8..=0x7E {
-            assert_eq!(f32_to_e4m3(crate::checkpoint_file::fp8_e4m3fn(code)), code);
+    fn fast_encoder_matches_the_plain_one() {
+        let k = 768;
+        let mut state = 1u32;
+        let mut random = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as f32 / (1 << 24) as f32 - 0.5
+        };
+        for row_index in 0..40 {
+            let scale = [1.0, 1e-3, 1e3, 0.0][row_index % 4];
+            let row: Vec<f32> = (0..k).map(|i| random().powi(1 + 2 * (i % 3) as i32) * scale).collect();
+            for bits in 3..=6 {
+                let book = (bits < 5).then(|| if bits == 3 { LUT8.to_vec() } else { LUT16.to_vec() });
+                let enc = Grouped { bits, codebook: book.as_deref() };
+                let run = |f: &dyn Fn(&mut [f32], &mut [u8], &mut [u8]) -> f32| {
+                    let (mut p, mut s) = (vec![0u8; enc.packed_row_bytes(k)], vec![0u8; k / 16]);
+                    let channel = f(&mut row.clone(), &mut p, &mut s);
+                    (channel.to_bits(), p, s)
+                };
+                let plain = run(&|r, p, s| reference(&enc, r, p, s));
+                assert_eq!(run(&|r, p, s| enc.encode_row(r, p, s)), plain, "{bits} bits, row {row_index}");
+                assert_eq!(run(&|r, p, s| encode(&enc, r, p, s)), plain, "{bits} bits without AVX2");
+            }
         }
-        assert_eq!(f32_to_e4m3(1.0625), f32_to_e4m3(1.0)); // half way rounds to even
     }
 }

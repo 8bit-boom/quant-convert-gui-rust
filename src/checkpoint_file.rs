@@ -3,6 +3,7 @@
 use crate::sharded::{find_shards, ShardError};
 use crate::util::file_name;
 use memmap2::Mmap;
+use rayon::prelude::*;
 use safetensors::{Dtype, SafeTensors};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -111,19 +112,23 @@ impl TensorRef<'_> {
     /// Float tensors (including fp8) as f32.
     pub fn to_f32(&self) -> anyhow::Result<Vec<f32>> {
         use half::{bf16, f16};
+        /// `N`-byte little-endian values, converted in parallel.
+        fn read<const N: usize>(data: &[u8], value: impl Fn([u8; N]) -> f32 + Sync) -> Vec<f32> {
+            data.par_chunks_exact(N).with_min_len(1 << 16).map(|c| value(c.try_into().expect("N bytes"))).collect()
+        }
         let d = self.data;
         Ok(match self.dtype {
-            Dtype::F32 => d.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect(),
-            Dtype::F64 => d.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap()) as f32).collect(),
-            Dtype::F16 => d.chunks_exact(2).map(|c| f16::from_le_bytes([c[0], c[1]]).to_f32()).collect(),
-            Dtype::BF16 => d.chunks_exact(2).map(|c| bf16::from_le_bytes([c[0], c[1]]).to_f32()).collect(),
-            Dtype::F8_E4M3 => d.iter().map(|&b| fp8_e4m3fn(b)).collect(),
-            Dtype::F8_E5M2 => d.iter().map(|&b| fp8_e5m2(b)).collect(),
-            Dtype::I64 => d.chunks_exact(8).map(|c| i64::from_le_bytes(c.try_into().unwrap()) as f32).collect(),
-            Dtype::I32 => d.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f32).collect(),
-            Dtype::I16 => d.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32).collect(),
-            Dtype::I8 => d.iter().map(|&b| b as i8 as f32).collect(),
-            Dtype::U8 | Dtype::BOOL => d.iter().map(|&b| b as f32).collect(),
+            Dtype::F32 => read(d, f32::from_le_bytes),
+            Dtype::F64 => read(d, |c| f64::from_le_bytes(c) as f32),
+            Dtype::F16 => read(d, |c| f16::from_le_bytes(c).to_f32()),
+            Dtype::BF16 => read(d, |c| bf16::from_le_bytes(c).to_f32()),
+            Dtype::F8_E4M3 => read(d, |[b]| fp8_e4m3fn(b)),
+            Dtype::F8_E5M2 => read(d, |[b]| fp8_e5m2(b)),
+            Dtype::I64 => read(d, |c| i64::from_le_bytes(c) as f32),
+            Dtype::I32 => read(d, |c| i32::from_le_bytes(c) as f32),
+            Dtype::I16 => read(d, |c| i16::from_le_bytes(c) as f32),
+            Dtype::I8 => read(d, |[b]| b as i8 as f32),
+            Dtype::U8 | Dtype::BOOL => read(d, |[b]| f32::from(b)),
             other => anyhow::bail!("unsupported tensor dtype {other:?}"),
         })
     }
