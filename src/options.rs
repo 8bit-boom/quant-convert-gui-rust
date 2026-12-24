@@ -102,13 +102,12 @@ impl ConvertOptions {
 
     /// ctq only checkpoints plain W6A8 through its mixed-precision path. Send
     /// Learned runs there with a pattern that matches no layer, so they can be
-    /// stopped and resumed. `--fast_math` would crash that path.
+    /// stopped and resumed.
     pub fn make_w6a8_resumable(&mut self) {
         let mixed = set(&self.custom_layers).or(set(&self.custom_type)).or(set(&self.fallback)).is_some();
         if self.quant_format == "w6a8" && !self.simple && !mixed {
             self.custom_layers = Some(MATCH_NOTHING.into());
             self.custom_type = Some("int8".into());
-            self.fast_math = false;
         }
     }
 
@@ -336,7 +335,7 @@ mod tests {
         };
         assert!(!o.supports_native_resume());
         o.make_w6a8_resumable();
-        assert!(o.supports_native_resume() && o.rerouted_for_resume() && !o.fast_math);
+        assert!(o.supports_native_resume() && o.rerouted_for_resume() && o.fast_math);
         let args = build_args(&o).unwrap().join(" ");
         assert!(args.contains("--custom-layers ^$ --custom-type int8"), "{args}");
 

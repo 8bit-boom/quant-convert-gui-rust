@@ -1,7 +1,7 @@
 //! "Compare Simple vs Learned": converts a few layers of the chosen model both
 //! ways, exactly as Convert would, and reports each one's error and time.
 
-use super::convert::{build_options, check_input, input_of, native_w6a8, stream_ctq};
+use super::convert::{build_options, check_input, guard_w6a8_fast_math, input_of, native_w6a8, stream_ctq};
 use super::{App, Form, Job};
 use crate::backends::int4;
 use crate::checkpoint_file::{fp8_e4m3fn, Checkpoint};
@@ -140,6 +140,7 @@ fn convert(app: &App, job: &Job, form: &Form, input: &str, output: &str) -> Resu
         if !runner::ctq_supports_format(&options.quant_format, python) {
             return Err("ctq is missing or too old - click 'Install everything missing' on the Environment tab.".into());
         }
+        guard_w6a8_fast_math(&mut options, python);
         let args = build_args(&options).map_err(|e| format!("Can't build a valid command: {e}"))?;
         match stream_ctq(job, &args, python, None).0 {
             Exit::Ok => {}

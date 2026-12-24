@@ -96,6 +96,14 @@ pub fn build_options(app: &App, form: &Form, input: &str) -> ConvertOptions {
     options
 }
 
+/// Drops `--fast_math` from a W6A8 run when the installed ctq would crash on it.
+/// Returns whether it did.
+pub(super) fn guard_w6a8_fast_math(options: &mut ConvertOptions, python: Option<&str>) -> bool {
+    let drop = options.quant_format == "w6a8" && options.fast_math && !runner::ctq_supports_w6a8_fast_math(python);
+    options.fast_math &= !drop;
+    drop
+}
+
 /// The text of the "Command ctq will run" box.
 pub fn preview(app: &App, form: &Form) -> String {
     match form.or("fmt", "int8_convrot").as_str() {
@@ -535,6 +543,9 @@ fn run_ctq(app: &App, job: &Job, form: &Form, format: &str) -> Result<Option<Pat
             "Learned W6A8 runs through ctq's mixed-precision path (with a pattern matching no layer), so that Stop \
              saves progress after each finished layer.\n",
         );
+    }
+    if guard_w6a8_fast_math(&mut options, python_opt) {
+        job.line("Fast math is off for this run: the installed ctq can't use it with W6A8. Update ctq to use it.\n");
     }
     let mut args = build_args(&options).map_err(|e| format!("Can't build a valid command: {e}"))?;
     let command = format_command(&options).map_err(|e| format!("Can't build a valid command: {e}"))?;

@@ -292,6 +292,11 @@ pub fn ctq_supports_perf_flags(python: Option<&str>) -> bool {
     cached(python, "convert_to_quant.utils.debounced_gc", "--fast_math")
 }
 
+/// Whether ctq's W6A8 loop works with `--fast_math`; older builds crash on it.
+pub fn ctq_supports_w6a8_fast_math(python: Option<&str>) -> bool {
+    cached(python, "convert_to_quant.utils.w6a8_speed", "w6a8-speed")
+}
+
 /// Older formats are always there; w6a8 and int4 arrived in ctq 1.4.x. Not
 /// cached: the user may update ctq while the app is open.
 pub fn ctq_supports_format(format: &str, python: Option<&str>) -> bool {
