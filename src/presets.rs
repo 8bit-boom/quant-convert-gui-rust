@@ -19,6 +19,10 @@ pub type Filters = BTreeMap<String, PresetInfo>;
 
 const KREA2_HIGHPREC: &[&str] = &["firs", "las", "tml", "txtfusion", "last.modulatio", "tpro"];
 
+const FLUX3_HIGHPREC: &[&str] = &["stream_modulation", "emb_in", "txt_in", "time_in", "final_layer"];
+const MOSSIMAGE_HIGHPREC: &[&str] =
+    &["video_embedder", "text_embedder.proj", "time_embedding", "modulation", "final_linear_video"];
+
 const FALLBACK: &[(&str, &str, &str)] = &[
     ("gemma4", "text", "Gemma4 text/multimodal model: skip audio, per_layer_input_gate, per_layer_projection, vision, multi_modal_projector"),
     ("qwen_vlm", "text", "Qwen VLM family: skip first/last language layers, embeddings, MTP, and the full visual encoder"),
@@ -30,6 +34,7 @@ const FALLBACK: &[(&str, &str, &str)] = &[
     ("anima", "diffusion", "Anima diffusion model: keep first blocks, adaln_modulation, final/embedding layers high-precision"),
     ("lens", "diffusion", "LENS diffusion model: keep time_text_embed, img_in, norm_out, proj_out, some mod layers high-precision"),
     ("flux2", "diffusion", "Flux.2: keep modulation/guidance/time/final layers high-precision"),
+    ("flux3", "diffusion", "Flux.3: keep input/time/stream-modulation/final layers high-precision"),
     ("distillation_large", "diffusion", "Chroma/distilled (large): keep distilled_guidance, final, img/txt_in high-precision"),
     ("distillation_small", "diffusion", "Chroma/distilled (small): keep only distilled_guidance high-precision"),
     ("nerf_large", "diffusion", "NeRF (large): keep nerf_blocks, distilled_guidance, txt_in high-precision"),
@@ -43,6 +48,7 @@ const FALLBACK: &[(&str, &str, &str)] = &[
     ("qwen", "image", "Qwen Image: skip added norms, keep time_text_embed high-precision"),
     ("zimage", "image", "Z-Image: skip cap_embedder/norms, keep x_embedder/final high-precision"),
     ("zimage_refiner", "image", "Z-Image Refiner: keep context/noise refiner high-precision"),
+    ("mossimage", "image", "MOSS-Image: keep embedder/time/modulation/output layers high-precision"),
     ("boogu", "image", "Boogu: keep image_index_embedding, ref_image_patch_embedder, time_caption_embed, x_embedder high-precision"),
     ("ltxv2", "video", "LTXv2: keep some transformer blocks high-precision and exclude vae and vocoder"),
 ];
@@ -57,8 +63,13 @@ pub fn fallback_filters() -> Filters {
     FALLBACK
         .iter()
         .map(|(name, category, help)| {
-            let highprec =
-                if *name == "krea2" { KREA2_HIGHPREC.iter().map(|s| s.to_string()).collect() } else { Vec::new() };
+            let kept: &[&str] = match *name {
+                "krea2" => KREA2_HIGHPREC,
+                "flux3" => FLUX3_HIGHPREC,
+                "mossimage" => MOSSIMAGE_HIGHPREC,
+                _ => &[],
+            };
+            let highprec = kept.iter().map(|s| s.to_string()).collect();
             (
                 name.to_string(),
                 PresetInfo { help: help.to_string(), category: category.to_string(), highprec, ..Default::default() },
@@ -127,7 +138,13 @@ pub fn suggest_preset(name_hint: &str) -> Option<String> {
     if ["txtfusion", "krea", "kroma"].iter().any(|h| lowered.contains(h)) {
         return Some("krea2".into());
     }
-    let preset = detect_family(&lowered)?.ctq_preset?;
+    let preset = if ["flux3", "flux-3", "flux_3", "flux.3", "flux 3"].iter().any(|h| lowered.contains(h)) {
+        "flux3"
+    } else if ["mossimage", "moss-image", "moss_image", "moss image"].iter().any(|h| lowered.contains(h)) {
+        "mossimage"
+    } else {
+        detect_family(&lowered)?.ctq_preset?
+    };
     model_filters().contains_key(preset).then(|| preset.to_string())
 }
 
@@ -262,5 +279,19 @@ mod tests {
         assert_eq!(detect_family("ltx-2-19b.safetensors").unwrap().key, "ltx2");
         assert_eq!(suggest_preset("kroma-v0.3.safetensors").as_deref(), Some("krea2"));
         assert_eq!(preset_highprec_regex("krea2").unwrap(), r"firs|las|tml|txtfusion|last\.modulatio|tpro");
+    }
+
+    #[test]
+    fn flux3_and_moss_image_presets_are_suggested_and_keep_their_layers() {
+        assert_eq!(suggest_preset("flux-3-klein.safetensors").as_deref(), Some("flux3"));
+        assert_eq!(suggest_preset("MOSS-Image-SFT_bf16.safetensors").as_deref(), Some("mossimage"));
+        let kept = |preset: &str, key: &str| {
+            re_search(&crate::util::compile_regex(&preset_highprec_regex(preset).unwrap()).unwrap(), key)
+        };
+        assert!(kept("flux3", "emb_in.image.weight") && kept("flux3", "early_stream_modulations.txt.lin.weight"));
+        assert!(!kept("flux3", "single_blocks.0.mlp_in.weight"));
+        assert!(kept("mossimage", "text_embedder.proj.weight") && kept("mossimage", "video_head_modulation.weight"));
+        assert!(!kept("mossimage", "layers.0.proj.ffn_down.weight"));
+        assert!(!kept("mossimage", "text_embedder.blocks.0.proj.weight"));
     }
 }
