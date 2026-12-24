@@ -5,7 +5,7 @@
 //! rejects requests whose Host is not local (when bound to loopback) and
 //! cross-origin requests.
 
-use super::{convert, llm, tools, App, Form, Job};
+use super::{convert, llm, rounding, tools, App, Form, Job};
 use crate::backends::gguf_convert;
 use crate::util::file_name;
 use crate::{env_check, format_quality, gguf, gguf_bench, hf, llamacpp, mixed_quant, presets, sharded, ui_settings};
@@ -204,6 +204,7 @@ fn action(name: &str) -> Option<(&'static str, Work)> {
         "compare" => ("compare", tools::compare),
         "modelfile" => ("modelfile", tools::modelfile),
         "editor-save" => ("editor", tools::editor_save),
+        "compare-rounding" => ("rounding", rounding::run),
         "gpu-test" => ("gpu", gpu_test),
         "install-missing" => ("install", install_missing),
         _ => return None,

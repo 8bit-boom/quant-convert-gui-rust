@@ -75,6 +75,11 @@ What the other tools do:
 - llama.cpp is built with CUDA when an NVIDIA GPU and the CUDA toolkit are found
   (Metal on macOS). `llama-quantize` itself only runs on the CPU.
 
+**Is Learned worth it for your model?** On the Convert tab, open *Test Simple
+vs Learned on this model*. It converts a few layers both ways and reports each
+one's weight error and time (W6A8, INT8 ConvRot, plain INT8). Weight error is
+not image quality, so compare images too.
+
 ## Command line
 
 ```text

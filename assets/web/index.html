@@ -110,6 +110,15 @@
   <h3>4. Quality vs. speed</h3>
   <label class="radio"><input type="radio" name="quality_mode" value="simple" checked> Simple — direct rounding, fast, matches *-simple files</label>
   <label class="radio"><input type="radio" name="quality_mode" value="learned"> Learned / AdaRound — slower, best quality, needs GPU + calibration (ctq formats)</label>
+  <details><summary>Test Simple vs Learned on this model</summary>
+    <p class="muted">Converts a few layers both ways with the settings above and reports each one's error and time. W6A8, INT8 ConvRot and plain INT8.</p>
+    <div class="row">
+      <label>Layers to test<input type="number" name="compare_layers" value="3" min="1"></label>
+      <button data-run="compare-rounding" data-panel="rounding">Compare</button>
+      <button data-control="stop" data-panel="rounding">⏹ Stop</button>
+    </div>
+    <div data-panel="rounding"><div class="log short hidden"></div></div>
+  </details>
 
   <details><summary>Model preset (layer exclusions)</summary>
     <label>Model-specific preset<select name="preset" id="preset"></select>

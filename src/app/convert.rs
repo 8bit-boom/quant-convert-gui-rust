@@ -21,7 +21,7 @@ fn is_grouped(format: &str) -> bool {
 
 /// Plain W6A8 with simple rounding is converted by this app, which can stop and
 /// resume it. Learned rounding and mixed-precision layers still need ctq.
-fn native_w6a8(form: &Form) -> bool {
+pub(super) fn native_w6a8(form: &Form) -> bool {
     form.or("fmt", "int8_convrot") == "w6a8"
         && form.or("quality_mode", "simple") == "simple"
         && ["custom_layers", "custom_type", "fallback"].iter().all(|k| form.opt(k).is_none())
@@ -32,7 +32,7 @@ fn is_native(format: &str) -> bool {
     format == "int4_convrot" || format == "gguf" || is_grouped(format)
 }
 
-fn input_of(form: &Form) -> String {
+pub(super) fn input_of(form: &Form) -> String {
     let key = if form.s("source") == "local" { "input_local" } else { "input_hf_local" };
     form.path(key)
 }
@@ -146,7 +146,7 @@ fn cancelled(e: &anyhow::Error) -> bool {
     e.downcast_ref::<RunCancelled>().is_some()
 }
 
-fn check_input(input: &str) -> Result<(), String> {
+pub(super) fn check_input(input: &str) -> Result<(), String> {
     if input.is_empty() {
         return Err("Pick an input file (local path or downloaded Hugging Face file) first.".into());
     }
@@ -435,7 +435,12 @@ fn ctq_progress(line: &str) -> Option<(u64, u64, String)> {
 }
 
 /// Run ctq, feeding the log, the progress bar and the loop timer.
-fn stream_ctq(job: &Job, args: &[String], python: Option<&str>, stop_file: Option<&Path>) -> (Exit, LoopPhaseTimer) {
+pub(super) fn stream_ctq(
+    job: &Job,
+    args: &[String],
+    python: Option<&str>,
+    stop_file: Option<&Path>,
+) -> (Exit, LoopPhaseTimer) {
     let argv = runner::resolve_command(args, python);
     let mut timer = LoopPhaseTimer::default();
     let options = StreamOptions { cwd: None, control: Some(&job.control), stop_file };
