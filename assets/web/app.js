@@ -143,7 +143,10 @@ function follow(lane, id) {
 function finished(lane) {
   if (lane === "convert" || lane === "download" || lane === "llm") refreshLists();
   if (lane === "setup" || lane === "llm") refreshStatus();
-  if (lane === "install") refreshEnv(false);
+  if (lane === "install") {
+    refreshEnv(false);
+    checkPerfFlags();
+  }
   if (lane === "download") resolveInput("hf");
 }
 

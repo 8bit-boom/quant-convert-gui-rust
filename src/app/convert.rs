@@ -500,17 +500,14 @@ fn run_ctq(app: &App, job: &Job, form: &Form, format: &str) -> Result<Option<Pat
     let mut args = build_args(&options).map_err(|e| format!("Can't build a valid command: {e}"))?;
     let command = format_command(&options).map_err(|e| format!("Can't build a valid command: {e}"))?;
 
-    const UPGRADE: &str = "pip install --upgrade git+https://github.com/8bit-boom/convert_to_quant@main";
+    const UPGRADE: &str = "click 'Install everything missing' on the Environment tab";
     if !runner::ctq_supports_format(&options.quant_format, python_opt) {
-        return Err(format!(
-            "The installed ctq has no {} support — run the update script, or:\n  {UPGRADE}",
-            options.quant_format.to_uppercase()
-        ));
+        return Err(format!("The installed ctq has no {} support — {UPGRADE}.", options.quant_format.to_uppercase()));
     }
     if options.uses_perf_flags() && !runner::ctq_supports_perf_flags(python_opt) {
         return Err(format!(
-            "The installed ctq doesn't support the GPU speed flags — update it with:\n  {UPGRADE}\n(or uncheck the GPU \
-             speed options and try again.)"
+            "The installed ctq doesn't support the GPU speed flags — {UPGRADE}, or uncheck the GPU \
+             speed options and try again."
         ));
     }
     let parent = options.output_path.as_deref().and_then(|p| Path::new(p).parent());

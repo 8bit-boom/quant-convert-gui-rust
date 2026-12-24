@@ -206,7 +206,7 @@ pub fn stream(argv: &[String], opts: &StreamOptions, line: &mut dyn FnMut(&str))
 fn python_can_import(python: &str, module: &str) -> bool {
     let mut cmd = Command::new(python);
     cmd.args(["-c", &format!("import {module}")]);
-    capture(&mut cmd, Duration::from_secs(60)).is_ok_and(|c| c.success)
+    capture(&mut cmd, Duration::from_secs(180)).is_ok_and(|c| c.success)
 }
 
 fn python_or_default(python: Option<&str>) -> String {
@@ -252,7 +252,10 @@ fn cached(python: Option<&str>, module: &'static str, flag: &str) -> bool {
         return *v;
     }
     let ok = ctq_has(python, module, flag);
-    FEATURES.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, ok);
+    // only remember "yes": a check can also fail because the machine was busy
+    if ok {
+        FEATURES.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, ok);
+    }
     ok
 }
 

@@ -175,7 +175,7 @@
       <label>Loss sync every K iters<select name="loss_sync_batch"><option>1</option><option>4</option><option>8</option><option>16</option></select></label>
       <label>Snapshot every N improvements<select name="snapshot_interval"><option>1</option><option>4</option><option>8</option><option>16</option></select></label>
     </div>
-    <p id="perf_notice" class="hidden">⚠️ The ctq this app would launch doesn't support the GPU speed flags. Update it with <code>pip install --upgrade git+https://github.com/8bit-boom/convert_to_quant@main</code></p>
+    <p id="perf_notice" class="hidden">⚠️ The ctq this app would launch doesn't support the GPU speed flags. Click <b>Install everything missing</b> on the Environment tab to update it.</p>
     <label>Python executable running ctq (optional)<input type="text" name="python_exe" placeholder="leave blank to use .venv / PATH"></label>
   </details>
 
@@ -227,11 +227,6 @@
   <p>Runs every GPU kernel of this app's converters on test data, checks the result against the CPU code, and times both. Takes a few seconds to a minute.</p>
   <button class="primary" data-run="gpu-test" data-panel="gpu">Test GPU</button>
   <div data-panel="gpu"><div class="log short hidden"></div></div>
-  <p><b>Install ctq</b> (the 8bit-boom build has native stop/resume; plain PyPI <code>convert-to-quant</code> works too but resumes restart from scratch):</p>
-  <pre><code>pip install git+https://github.com/8bit-boom/convert_to_quant@main
-# then install PyTorch for your GPU, e.g.
-pip install torch --index-url https://download.pytorch.org/whl/cu128
-pip install -U triton   # optional, speeds up INT8 kernels</code></pre>
 </section>
 
 <!-- ============================ LLM ============================ -->

@@ -148,8 +148,9 @@ fn install_ctq(out: &mut Out, python: &Path) -> bool {
     if !out.pip(python, &["safetensors>=0.4.2", "scipy"]) {
         return false;
     }
-    // the 8bit-boom build has checkpoints; without them resume starts over
-    if has_module(python, "convert_to_quant.checkpoint") {
+    // the 8bit-boom build has checkpoints (for resume) and the GPU speed flags;
+    // an older build of it has only the first
+    if has_module(python, "convert_to_quant.checkpoint") && has_module(python, "convert_to_quant.utils.debounced_gc") {
         out.say("ctq is already installed.");
         return true;
     }

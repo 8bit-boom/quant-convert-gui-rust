@@ -100,7 +100,8 @@ impl EnvReport {
         }
         if self.ctq_executable.is_none() && !self.ctq_importable {
             return no(
-                "convert_to_quant (ctq) isn't installed. See the Environment tab for the install command.".into()
+                "convert_to_quant (ctq) isn't installed. Click Install everything missing on the Environment tab."
+                    .into(),
             );
         }
         if self.torch_version.is_none() {
@@ -119,9 +120,10 @@ impl EnvReport {
 
 pub fn report_markdown(r: &EnvReport) -> String {
     let ok = |f: bool| if f { "✅" } else { "❌" };
+    // the app prefers a ctq its Python can import over one on PATH
     let ctq = match (&r.ctq_executable, r.ctq_importable) {
-        (Some(p), _) => format!("`{p}`"),
-        (None, true) => "importable".into(),
+        (_, true) => "installed for the Python above".into(),
+        (Some(p), false) => format!("`{p}` (from PATH, not from the Python above)"),
         (None, false) => "not found".into(),
     };
     let version = r.ctq_version.as_ref().map(|v| format!(" (v{v})")).unwrap_or_default();
