@@ -80,6 +80,16 @@ vs Learned on this model*. It converts a few layers both ways and reports each
 one's weight error and time (W6A8, INT8 ConvRot, plain INT8). Weight error is
 not image quality, so compare images too.
 
+**For W6A8, use Simple.** `ctq` calibrates Learned rounding on random data (3072
+samples by default). In layers wider than that it fits the samples at the cost of
+new inputs: on a test layer twice as wide, weight error rose from 2.05% to 2.49%.
+With at least twice as many samples as the layer is wide it changed almost
+nothing. A full-model comparison of a Kroma-based checkpoint agreed: Simple had
+the lower weight error (2.07% against 2.20%) and about the same output error on
+real inputs. INT8 rowwise was more accurate than both, in a larger file. For
+INT8, Simple and Learned gave the same weight codes on a small test model. Other
+formats and calibration on real data were not tested.
+
 ## Command line
 
 ```text

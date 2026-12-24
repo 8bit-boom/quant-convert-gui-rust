@@ -109,7 +109,8 @@
 
   <h3>4. Quality vs. speed</h3>
   <label class="radio"><input type="radio" name="quality_mode" value="simple" checked> Simple — direct rounding, fast, matches *-simple files</label>
-  <label class="radio"><input type="radio" name="quality_mode" value="learned"> Learned / AdaRound — slower, best quality, needs GPU + calibration (ctq formats)</label>
+  <label class="radio"><input type="radio" name="quality_mode" value="learned"> Learned / AdaRound — much slower, needs GPU + calibration (ctq formats); not better for W6A8</label>
+  <p class="muted">For W6A8, use Simple. ctq calibrates Learned on random data: in wide layers it fits that data and ends up less accurate than Simple on new inputs, in narrower ones it changes almost nothing. For INT8 the two gave the same weight codes on a small test model.</p>
   <details><summary>Test Simple vs Learned on this model</summary>
     <p class="muted">Converts a few layers both ways with the settings above and reports each one's error and time. W6A8, INT8 ConvRot and plain INT8.</p>
     <div class="row">
