@@ -179,6 +179,10 @@ fn install_missing(_: &App, job: &Job, _: &Form) -> Result<(), String> {
     crate::setup::setup(&mut |text| job.log(text), Some(&job.control)).map_err(|e| format!("{e:#}"))
 }
 
+fn install_compiler(_: &App, job: &Job, _: &Form) -> Result<(), String> {
+    crate::msvc::install(&mut |text| job.log(text), Some(&job.control))
+}
+
 type Work = fn(&App, &Job, &Form) -> Result<(), String>;
 
 /// action -> (lane, handler)
@@ -210,6 +214,7 @@ fn action(name: &str) -> Option<(&'static str, Work)> {
         "compare-rounding" => ("rounding", rounding::run),
         "gpu-test" => ("gpu", gpu_test),
         "install-missing" => ("install", install_missing),
+        "install-compiler" => ("install", install_compiler),
         _ => return None,
     })
 }

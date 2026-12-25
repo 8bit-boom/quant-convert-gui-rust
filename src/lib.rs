@@ -16,6 +16,7 @@ pub mod llamacpp;
 pub mod loop_timing;
 pub mod mixed_quant;
 pub mod model_card;
+pub mod msvc;
 pub mod ollama;
 pub mod options;
 pub mod presets;

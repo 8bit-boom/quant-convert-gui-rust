@@ -152,6 +152,17 @@ pub fn stream(argv: &[String], opts: &StreamOptions, line: &mut dyn FnMut(&str))
     if let Some(dir) = opts.cwd {
         cmd.current_dir(dir);
     }
+    // torch.compile builds with MSVC, which isn't on PATH by itself
+    if cfg!(windows) && argv.iter().any(|a| a == "--compile_loop") {
+        match crate::msvc::environment() {
+            Some(env) => {
+                cmd.envs(env);
+            }
+            None => line(
+                "No C++ compiler found, so the loop may run without compiling. The Environment tab can install one.\n",
+            ),
+        }
+    }
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {

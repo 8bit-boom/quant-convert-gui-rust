@@ -182,7 +182,7 @@
     </div>
     <p><b>GPU speed</b> (opt-in, Learned mode only)</p>
     <label class="check"><input type="checkbox" name="fast_math"><span>Fast math (TF32 + bf16)</span></label>
-    <label class="check"><input type="checkbox" name="compile_loop"><span>Compile optimizer loop (triton)</span></label>
+    <label class="check"><input type="checkbox" name="compile_loop"><span>Compile optimizer loop (triton; on Windows also needs the C++ compiler, see Environment)</span></label>
     <div class="row">
       <label>Loss sync every K iters<select name="loss_sync_batch"><option>1</option><option>4</option><option>8</option><option>16</option></select></label>
       <label>Snapshot every N improvements<select name="snapshot_interval"><option>1</option><option>4</option><option>8</option><option>16</option></select></label>
@@ -234,6 +234,8 @@
     <button data-control="stop" data-panel="install">Stop</button>
   </div>
   <p class="muted">Uses <a href="https://pixi.sh">pixi</a> (downloaded if you don't have it) to put its own Python, PyTorch matched to your NVIDIA driver, ctq, Triton and comfy-kitchen in the app's <code>.pixi</code> folder. No installed Python is needed. It downloads several GB. llama.cpp is set up on the LLM tab.</p>
+  <div class="row"><button data-run="install-compiler" data-panel="install">Install C++ compiler (Windows)</button></div>
+  <p class="muted">Only needed for <b>Compile optimizer loop</b> in Learned mode, which pixi can't supply. Runs Microsoft's Visual Studio Build Tools installer through winget: several GB, and clicking accepts Microsoft's license terms.</p>
   <div data-panel="install"><div class="log short hidden"></div><p class="status muted"></p></div>
   <h3>GPU test</h3>
   <p>Runs every GPU kernel of this app's converters on test data, checks the result against the CPU code, and times both. Takes a few seconds to a minute.</p>
