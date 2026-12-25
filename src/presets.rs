@@ -119,6 +119,52 @@ pub fn preset_choices() -> Vec<String> {
     std::iter::once("none".to_string()).chain(model_filters().keys().cloned()).collect()
 }
 
+/// A ready-made size/accuracy mix for Krea2-style models (layer names like
+/// `blocks.0.attn.wk`). Sizes and errors are for a 12B model whose plain W6A8
+/// file is 11.86 GB.
+pub struct Mix {
+    /// Also the output file's suffix; empty for plain W6A8.
+    pub id: &'static str,
+    pub label: &'static str,
+    pub format: &'static str,
+    /// Layers kept at their original precision.
+    pub exclude: &'static str,
+    /// Layers converted to INT8 ConvRot inside a W6A8 file.
+    pub int8: &'static str,
+}
+
+pub const MIXES: [Mix; 5] = [
+    Mix { id: "", label: "Plain W6A8 - 11.9 GB, 1.89% error (measured)", format: "w6a8", exclude: "", int8: "" },
+    Mix {
+        id: "int8-wk-wv",
+        label: "wk, wv in INT8 - about 12.0 GB, ~1.78% (estimate)",
+        format: "w6a8",
+        exclude: "",
+        int8: r"attn\.(wk|wv)\.",
+    },
+    Mix {
+        id: "int8-wk-wv-wo",
+        label: "wk, wv, wo in INT8 - about 12.2 GB, ~1.72% (estimate)",
+        format: "w6a8",
+        exclude: "",
+        int8: r"attn\.(wk|wv|wo)\.",
+    },
+    Mix {
+        id: "bf16-wk-wv-int8-attn",
+        label: "wk, wv in BF16, other attention INT8 - about 13.1 GB, ~1.44% (estimate)",
+        format: "w6a8",
+        exclude: r"attn\.(wk|wv)\.",
+        int8: r"attn\.(wq|wo|gate)\.",
+    },
+    Mix {
+        id: "int8-bf16-wk-wv",
+        label: "All INT8 with wk, wv in BF16 - about 14.7 GB, ~1.20% (estimate)",
+        format: "int8_convrot",
+        exclude: r"attn\.(wk|wv)\.",
+        int8: "",
+    },
+];
+
 pub fn preset_label(name: &str) -> String {
     if name == "none" {
         return "none — no model-specific exclusions".into();
@@ -293,5 +339,16 @@ mod tests {
         assert!(kept("mossimage", "text_embedder.proj.weight") && kept("mossimage", "video_head_modulation.weight"));
         assert!(!kept("mossimage", "layers.0.proj.ffn_down.weight"));
         assert!(!kept("mossimage", "text_embedder.blocks.0.proj.weight"));
+    }
+
+    #[test]
+    fn mixes_never_give_a_layer_two_treatments() {
+        for mix in &MIXES {
+            for part in ["wq", "wk", "wv", "wo", "gate"] {
+                let name = format!("blocks.0.attn.{part}.weight");
+                let hit = |p: &str| !p.is_empty() && re_search(&crate::util::compile_regex(p).unwrap(), &name);
+                assert!(!(hit(mix.exclude) && hit(mix.int8)), "{}: {name}", mix.label);
+            }
+        }
     }
 }

@@ -69,6 +69,8 @@
   <button id="use_recommended">Use recommended format for this GPU</button>
 
   <h3>3. Choose an output format</h3>
+  <label>Size / accuracy mix (Krea2 / Kroma)<select name="mix" id="mix"><option value="custom">none - choose the settings yourself</option></select>
+    <small>Fills in the format and layer settings below. Sizes and errors are for a 12B model; error is the model's output against BF16, and the estimates assume every layer matters equally.</small></label>
   <div id="formats"></div>
   <small>★ = quality, measured against each other. Size is for the layers it quantizes, compared with BF16.</small>
   <p id="fmt_help" class="box"></p>

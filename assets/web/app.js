@@ -205,6 +205,29 @@ function onGpu() {
   $("#gpu_note").innerHTML = markdown(options.gpus.find((g) => g.id === $("#gpu").value).note);
 }
 
+// what a mix fills in; changing any of these by hand drops back to "none"
+const MIX_FIELDS = ["fmt", "quality_mode", "preset", "exclude_layers", "custom_layers", "custom_type", "custom_scaling_mode",
+  "custom_convrot", "custom_convrot_group_size", "custom_simple", "fallback", "dynamic_convrot"];
+
+function applyMix() {
+  const mix = options.mixes.find((m) => m.id === $("#mix").value);
+  if (!mix) return;
+  $(`[name="fmt"][value="${mix.format}"]`).checked = true;
+  onFormat();
+  $('[name="quality_mode"][value="simple"]').checked = true;
+  setField("preset", "krea2");
+  setField("exclude_layers", mix.exclude);
+  setField("custom_layers", mix.int8);
+  setField("custom_type", mix.int8 ? "int8" : "none");
+  setField("custom_scaling_mode", mix.int8 ? "row" : "none");
+  setField("custom_convrot_group_size", "256");
+  setField("fallback", "none");
+  field("custom_convrot").checked = !!mix.int8;
+  field("custom_simple").checked = true;
+  // the measured all-INT8 file used the largest group size per layer
+  field("dynamic_convrot").checked = mix.format === "int8_convrot";
+}
+
 function onPreset() {
   const preset = $("#preset").value;
   // "Smallest" sets the preset to none; leave the buttons so there is a way back
@@ -273,6 +296,7 @@ async function start() {
   fillSelect($("#gpu"), options.gpus.map((g) => [g.id, g.label]));
   fillSelect($("#preset"), options.presets.map((p) => [p.id, p.label]), "none");
   $("#preset").value = "none";
+  for (const m of options.mixes) $("#mix").add(new Option(m.label, m.id));
   fillSelect($("#family"), [["", "(not listed / pick the preset above directly)"], ...options.families.map((f) => [f.id, f.label])]);
   fillSelect($("#recipes"), options.recipes.map((r) => [r.id, r.label]));
   fillSelect($("#smart_target"), [...options.bpw_families, "Custom"].map((v) => [v, v]), "~4 bpw");
@@ -313,6 +337,11 @@ async function start() {
     say(lane, (await post(`/api/job/${lanes[lane].id}/${b.dataset.control}`)).message);
   };
   for (const b of $$("[data-set]")) b.onclick = () => setField(b.dataset.set, b.dataset.value);
+  // buttons that fill these fields leave the mix too
+  $("#tab-convert").addEventListener("click", (e) => {
+    if (e.target.matches("[data-set], [data-krea], #dit_template, #potatoforge, #custom_clear, #use_recommended"))
+      $("#mix").value = "custom";
+  });
   for (const b of $$("[data-show]")) b.onclick = async () => {
     const out = $("#" + b.dataset.out);
     out.textContent = "Working…";
@@ -324,6 +353,8 @@ async function start() {
     const name = e.target.name;
     if (name === "fmt") onFormat();
     if (name === "preset") onPreset();
+    if (name === "mix") applyMix();
+    else if (e.isTrusted && MIX_FIELDS.includes(name)) $("#mix").value = "custom";
     if (name === "source") {
       const local = e.target.value === "local";
       $("#source_local").classList.toggle("hidden", !local);

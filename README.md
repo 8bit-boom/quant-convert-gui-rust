@@ -80,6 +80,11 @@ vs Learned on this model*. It converts a few layers both ways and reports each
 one's weight error and time (W6A8, INT8 ConvRot, plain INT8). Weight error is
 not image quality, so compare images too.
 
+**Size / accuracy mixes.** For Krea2-style models, the Convert tab has ready-made
+mixes that keep some layers in INT8 ConvRot or BF16 inside a smaller file. Each
+gets its own output filename. Only the plain W6A8 error was measured; the other
+percentages are estimates, so compare the result on your model.
+
 **For W6A8, use Simple.** `ctq` calibrates Learned rounding on random data (3072
 samples by default). In layers wider than that it fits the samples at the cost of
 new inputs: on a test layer twice as wide, weight error rose from 2.05% to 2.49%.

@@ -10,7 +10,7 @@ use crate::options::{build_args, format_command, ConvertOptions};
 use crate::run_control::RunCancelled;
 use crate::runner::{self, Exit, StreamOptions};
 use crate::util::{compile_regex, file_name, now_stamp};
-use crate::{env_check, sharded, size_estimate};
+use crate::{env_check, presets, sharded, size_estimate};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -93,6 +93,13 @@ pub fn build_options(app: &App, form: &Form, input: &str) -> ConvertOptions {
         ..ConvertOptions::default()
     };
     options.make_w6a8_resumable();
+    // ctq would give every mix the same "mixed" name, overwriting the others
+    let mix = form.s("mix");
+    let is_mix = presets::MIXES.iter().any(|m| !m.id.is_empty() && m.id == mix);
+    if is_mix && !input.is_empty() && options.output_path.is_none() {
+        let name = format!("{}_{}_{mix}.safetensors", sharded::logical_stem(input), options.quant_format);
+        options.output_path = Some(app.dirs.converted.join(name).to_string_lossy().into_owned());
+    }
     options
 }
 

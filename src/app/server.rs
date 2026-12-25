@@ -90,6 +90,9 @@ fn init(app: &App) -> Value {
         "formats": formats,
         "comparison": format_quality::comparison_markdown(),
         "presets": presets,
+        "mixes": presets::MIXES.iter()
+            .map(|m| json!({"id": m.id, "label": m.label, "format": m.format, "exclude": m.exclude, "int8": m.int8}))
+            .collect::<Vec<_>>(),
         "families": families,
         "gpus": gpus,
         "gguf_types": gguf_convert::QUANT_TYPE_CHOICES,
